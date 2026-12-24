@@ -747,9 +747,10 @@ function extractEnvOneLine(raw: string): string {
   const head = pick(/^(git head|head|commit)\s*:?$/i);
   // `save` writes `git status --short` into a fenced block; one line per change.
   // handoff's own `.handoff/` entries (save writes meta.json first) are not user work.
+  // `save` trims git's output, so the first line can have lost its leading space.
   const status = raw.match(/^### git status\s*\n+```\n([\s\S]*?)\n```/m);
   const dirty = status
-    ? status[1].split("\n").filter((l) => l.trim() && !/^.. "?\.handoff\//.test(l)).length
+    ? status[1].split("\n").filter((l) => l.trim() && !/^.{1,2} "?\.handoff\//.test(l)).length
     : 0;
 
   const parts: string[] = [];
