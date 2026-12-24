@@ -86,6 +86,9 @@ export const COMPACT_THRESHOLD = 2000;
  */
 export const SUBAGENT_BUDGET = 1900;
 
+/** Full-primer budget the SessionStart hook injects (hook.ts); `evaluate --primer` measures it. */
+export const SESSION_START_BUDGET = 9000;
+
 /**
  * Trust boundary for the sections that follow.
  *
@@ -743,8 +746,11 @@ function extractEnvOneLine(raw: string): string {
   const branch = pick(/^(git branch|branch|git)\s*:?$/i);
   const head = pick(/^(git head|head|commit)\s*:?$/i);
   // `save` writes `git status --short` into a fenced block; one line per change.
+  // handoff's own `.handoff/` entries (save writes meta.json first) are not user work.
   const status = raw.match(/^### git status\s*\n+```\n([\s\S]*?)\n```/m);
-  const dirty = status ? status[1].split("\n").filter((l) => l.trim()).length : 0;
+  const dirty = status
+    ? status[1].split("\n").filter((l) => l.trim() && !/^.. "?\.handoff\//.test(l)).length
+    : 0;
 
   const parts: string[] = [];
   if (os) parts.push(`os: ${os}`);

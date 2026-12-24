@@ -10,6 +10,8 @@ Portable session-state CLI for AI coding tools. When you switch mid-task between
 - First-run walkthrough: `npm run build && node scripts/first-run-walkthrough.mjs`.
   Runs in a temporary repo and compares the current build with the recorded
   baseline in `docs/first-run-before.json`; see `docs/first-run-walkthrough.md`.
+  Exits 1 if the first prime after `init` (which runs `save()`) lacks observed
+  cwd/branch/commit/`.handoff/` status facts or has fewer than three fact lines.
 
 ## Self-improving loop (close the loop)
 After installing declared dependencies with `npm ci`, verify locally before committing:
@@ -36,9 +38,11 @@ Review the diff and commit only after these repository-local checks pass.
     (the checks above) — it guards ranking/metric drift when no PR is open.
 
 ## Primer preservation eval
-`handoff evaluate --primer` renders the real compact/subagent primers per `tests/fixtures/eval`
-scenario and classifies each labelled-relevant entry as verbatim / standing (condensed or
+`handoff evaluate --primer` renders the real SessionStart (`buildPrimer`, `SESSION_START_BUDGET`
+shared with hook.ts), compact and subagent primers per `tests/fixtures/eval` scenario (9 × 3 rows)
+and classifies each labelled-relevant entry as verbatim / standing (condensed or
 constraint line) / truncated / missing, with All-Rec and the gap to `computeHandoverRecord`'s residual.
+It also reports conservative full-entry precision/recall (complete text only) and exact constraint retention.
 
 ## Log lifecycle (append → compact → archive)
 The log files (`attempts.md`, `corrections.md`, `decisions.md`) are append-only, so they
