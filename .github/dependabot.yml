@@ -1,12 +1,15 @@
 # Standard automation onboarding (PR-Janitor). Keep npm deps + GitHub Actions current.
 # Modeled on arch-line-weights/.github/dependabot.yml.
 version: 2
+multi-ecosystem-groups:
+  monthly:
+    schedule:
+      interval: "monthly"
 updates:
   - package-ecosystem: "npm"
     directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
+    patterns: ["*"]
+    multi-ecosystem-group: "monthly"
     ignore:
       # TS majors break the toolchain, not our code: TS6 (#7) and TS7 (#12)
       # both failed CI (TS7's compiler stops picking up @types/node globals).
@@ -15,5 +18,5 @@ updates:
         update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
-    schedule:
-      interval: "weekly"
+    patterns: ["*"]
+    multi-ecosystem-group: "monthly"
