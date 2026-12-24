@@ -257,7 +257,8 @@ test("primer mode: 27 deterministic scenario/mode rows, each within its mode bud
   };
   const results = await run();
   assert.equal(scenarios.length, 9);
-  assert.deepEqual(PRIMER_MODES, ["session", "compact", "subagent"]);
+  // A copy: deepEqual narrows the constant's own type, which breaks r[mode] below.
+  assert.deepEqual([...PRIMER_MODES], ["session", "compact", "subagent"]);
   let rows = 0;
   for (const r of results) {
     for (const mode of PRIMER_MODES) {
