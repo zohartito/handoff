@@ -263,12 +263,14 @@ export async function emitOutput(
 
 /**
  * Claude Code normalizes project paths into folder names under
- * ~/.claude/projects/, by replacing `:`, `\`, `/`, and `_` all with `-`.
+ * ~/.claude/projects/, by replacing every non-alphanumeric character
+ * (including `:`, `\`, `/`, `_`, `.` and spaces) with `-`.
  *
  *   C:\Users\sample_user\handoff  →  C--Users-sample-user-handoff
+ *   /Users/me/Fall 2026/302A        →  -Users-me-Fall-2026-302A
  */
 function encodeProjectPath(projectPath: string): string {
-  return projectPath.replace(/[:\\/_]/g, "-");
+  return projectPath.replace(/[^a-zA-Z0-9]/g, "-");
 }
 
 /**
