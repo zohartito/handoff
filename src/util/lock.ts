@@ -103,7 +103,17 @@ export async function withFileLock<T>(
   let backoff = __lockConfig.initialBackoffMs;
 
   while (true) {
-    if (await tryCreateLock(lockPath)) {
+    let acquired = false;
+    try {
+      acquired = await tryCreateLock(lockPath);
+    } catch (err) {
+      // Windows answers EPERM while the last owner's unlink is still finishing,
+      // so retry. A real permission problem surfaces once the budget is spent.
+      const maybeDeleting =
+        process.platform === "win32" && (err as NodeJS.ErrnoException).code === "EPERM";
+      if (!maybeDeleting || Date.now() - startedAt >= __lockConfig.retryBudgetMs) throw err;
+    }
+    if (acquired) {
       try {
         await assertSafeStatePath(filePath);
         return await fn();

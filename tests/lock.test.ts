@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdtempSync,
@@ -219,6 +219,48 @@ test("acceptance: 5 concurrent handoff attempt calls produce 5 distinct entries,
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// --- 7: Windows refuses to create a lock whose last owner is still deleting it
+
+/** Makes the first `refusals` lock creations fail the way Windows does. */
+function refuseLockCreation(t: TestContext, refusals: number): void {
+  const realOpen = fs.open;
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  t.mock.method(fs, "open", async (...args: Parameters<typeof fs.open>) => {
+    if (refusals-- > 0) {
+      throw Object.assign(new Error("EPERM: operation not permitted, open"), { code: "EPERM" });
+    }
+    return realOpen(...args);
+  });
+}
+
+test("withFileLock: on Windows, a lock that is still being deleted is retried", async (t) => {
+  const dir = makeTmpDir();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  refuseLockCreation(t, 2);
+
+  let ran = false;
+  await withFileLock(join(dir, "target.md"), async () => {
+    ran = true;
+  });
+  assert.equal(ran, true);
+});
+
+test("withFileLock: on Windows, a lasting EPERM is reported as itself, not as a held lock", async (t) => {
+  const dir = makeTmpDir();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const origRetry = __lockConfig.retryBudgetMs;
+  __lockConfig.retryBudgetMs = 100;
+  t.after(() => { __lockConfig.retryBudgetMs = origRetry; });
+  refuseLockCreation(t, Infinity);
+
+  await assert.rejects(
+    withFileLock(join(dir, "target.md"), async () => {}),
+    { code: "EPERM" },
+  );
 });
 
 test("HOF-16: a fresh CLI process recovers an old abandoned lock", async () => {
