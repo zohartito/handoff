@@ -197,6 +197,13 @@ export const TOOLS: ToolDef[] = [
           items: { type: "string" },
           description: "Optional: evidence files relative to the repository root, hashed when logged. Must exist and stay inside the repository.",
         },
+        key: {
+          type: "string",
+          description:
+            "Optional: stable attempt key (e.g. 'build.windows-paths'). A newer " +
+            "attempt with the same key retires the older one from primers; " +
+            "retired entries stay in the file for audit.",
+        },
       },
       required: ["what"],
       additionalProperties: false,
@@ -209,6 +216,7 @@ export const TOOLS: ToolDef[] = [
         error: args.error === undefined ? undefined : String(args.error),
         fix: args.fix === undefined ? undefined : String(args.fix),
         evidence: evidencePaths(args.evidence),
+        key: args.key === undefined ? undefined : String(args.key),
         cwd: ctx.projectRoot,
         quiet: true,
       });

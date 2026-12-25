@@ -97,6 +97,10 @@ program
   .option("--fix <desc>", "what ended up working")
   .option("--summary <text>", "agent-written summary (don't replace the trace)")
   .option("--evidence <paths...>", "hash evidence files relative to the repository root")
+  .option(
+    "--key <key>",
+    "attempt key: a newer attempt with the same key retires the older one (kept for audit)",
+  )
   .action(async (what, opts) => {
     await attempt({
       what,
@@ -104,6 +108,7 @@ program
       fix: opts.fix,
       summary: opts.summary,
       evidence: opts.evidence,
+      key: opts.key,
     });
   });
 
