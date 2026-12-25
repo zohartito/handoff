@@ -30,10 +30,41 @@ export function normalizeKey(key: string): string {
   return key.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+/**
+ * Per line, whether it sits inside (or delimits) a fenced code block, using
+ * the same fence rules as `splitEntries`. Logged error traces are fenced and
+ * may quote `## ` headings or `**key:**` lines that are not entry structure.
+ */
+function fencedLines(lines: string[]): boolean[] {
+  const fenced: boolean[] = [];
+  let fence: { char: string; length: number } | null = null;
+  for (const line of lines) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)\r?$/);
+    if (fence) {
+      fenced.push(true);
+      if (marker && marker[1]![0] === fence.char && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
+      continue;
+    }
+    if (marker) {
+      fence = { char: marker[1]![0]!, length: marker[1]!.length };
+      fenced.push(true);
+      continue;
+    }
+    fenced.push(false);
+  }
+  return fenced;
+}
+
 /** The normalized `**key:** <key>` field of an entry, or null if unkeyed. */
 export function entryKey(entry: string): string | null {
-  const m = entry.match(/^\*\*key:\*\*\s*(.+?)\s*$/im);
-  return m && m[1] ? normalizeKey(m[1]) : null;
+  const lines = entry.split("\n");
+  const fenced = fencedLines(lines);
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced[i]) continue;
+    const m = lines[i]!.match(/^\*\*key:\*\*\s*(.+?)\s*$/i);
+    if (m && m[1]) return normalizeKey(m[1]);
+  }
+  return null;
 }
 
 export interface RevocationResult {
@@ -61,9 +92,10 @@ export function revokeActiveByKey(
 ): RevocationResult {
   const want = normalizeKey(key);
   const lines = raw.split("\n");
+  const fenced = fencedLines(lines);
   const headers: number[] = [];
   for (let i = 0; i < lines.length; i++) {
-    if (/^## /.test(lines[i]!)) headers.push(i);
+    if (!fenced[i] && /^## /.test(lines[i]!)) headers.push(i);
   }
 
   const revokedIds: string[] = [];

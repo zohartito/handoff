@@ -221,17 +221,20 @@ test("attempt --key retires the older keyed attempt in full, compact and subagen
   try {
     await fs.mkdir(join(root, ".handoff"));
     const paths = resolveHandoffPaths(root);
-    await attempt({ cwd: root, what: "OLD_ATTEMPT_PDFMINER", error: "boom", key: "PDF.Parse", quiet: true });
+    // The same approach, re-logged after its outcome changed: the key names
+    // the approach, so only the newer record of it should be primed.
+    const what = "parse PDFs with pdfminer";
+    await attempt({ cwd: root, what, error: "OLD_OUTCOME_IMPORT_ERROR", key: "PDF.Parse-With-Pdfminer", quiet: true });
     await new Promise((r) => setTimeout(r, 5));
-    await attempt({ cwd: root, what: "NEW_ATTEMPT_PYPDF", key: "pdf.parse", quiet: true });
+    await attempt({ cwd: root, what, error: "NEW_OUTCOME_ENCRYPTED_PDF", key: "pdf.parse-with-pdfminer", quiet: true });
 
     const stored = await fs.readFile(paths.attempts, "utf8");
     const entries = splitEntries(stored);
     assert.equal(entries.length, 2);
-    const old = entries.find((e) => /OLD_ATTEMPT_PDFMINER/.test(e))!;
-    assert.ok(isSuperseded(old), "older keyed attempt is marked superseded");
+    const old = entries.find((e) => /OLD_OUTCOME_IMPORT_ERROR/.test(e))!;
+    assert.ok(isSuperseded(old), "older record of the same approach is marked superseded");
     assert.match(old, /\*\*revoked-by:\*\* /);
-    assert.match(entries.find((e) => /NEW_ATTEMPT_PYPDF/.test(e))!, /\*\*key:\*\* pdf\.parse/);
+    assert.match(entries.find((e) => /NEW_OUTCOME_ENCRYPTED_PDF/.test(e))!, /\*\*key:\*\* pdf\.parse-with-pdfminer/);
 
     const primers = await Promise.all([
       buildPrimer(paths, "generic", Infinity),
@@ -239,10 +242,40 @@ test("attempt --key retires the older keyed attempt in full, compact and subagen
       buildSubagentPrimer(paths, "generic"),
     ]);
     for (const primer of primers) {
-      assert.doesNotMatch(primer, /OLD_ATTEMPT_PDFMINER/);
-      assert.match(primer, /NEW_ATTEMPT_PYPDF/);
+      assert.doesNotMatch(primer, /OLD_OUTCOME_IMPORT_ERROR/);
+      assert.match(primer, /NEW_OUTCOME_ENCRYPTED_PDF/);
     }
     assert.equal(await fs.readFile(paths.attempts, "utf8"), stored, "primers never rewrite attempt history");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a fenced error trace quoting a heading and key line is not revoked by that key", async () => {
+  const { attempt } = await import("../src/commands/attempt.js");
+  const { buildPrimer } = await import("../src/commands/prime.js");
+  const { resolveHandoffPaths } = await import("../src/format/paths.js");
+  const root = await fs.mkdtemp(join(tmpdir(), "handoff-attempt-fenced-key-"));
+  try {
+    await fs.mkdir(join(root, ".handoff"));
+    const paths = resolveHandoffPaths(root);
+    await attempt({
+      cwd: root,
+      what: "UNKEYED_TRACE_ATTEMPT",
+      error: "renderer failed on input:\n## Section\n**key:** foo\nTRACE_TAIL",
+      quiet: true,
+    });
+    const before = await fs.readFile(paths.attempts, "utf8");
+    await new Promise((r) => setTimeout(r, 5));
+    await attempt({ cwd: root, what: "KEYED_FOO_ATTEMPT", key: "foo", quiet: true });
+
+    const stored = await fs.readFile(paths.attempts, "utf8");
+    assert.ok(stored.startsWith(before), "the unkeyed attempt's trace is left untouched");
+    assert.doesNotMatch(stored, /\*\*superseded:\*\*/);
+    const primer = await buildPrimer(paths, "generic", Infinity);
+    assert.match(primer, /UNKEYED_TRACE_ATTEMPT/);
+    assert.match(primer, /TRACE_TAIL/);
+    assert.match(primer, /KEYED_FOO_ATTEMPT/);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

@@ -99,7 +99,7 @@ program
   .option("--evidence <paths...>", "hash evidence files relative to the repository root")
   .option(
     "--key <key>",
-    "attempt key: a newer attempt with the same key retires the older one (kept for audit)",
+    "names this one approach (not a topic): re-logging the same approach under its key retires the older entry (kept for audit)",
   )
   .action(async (what, opts) => {
     await attempt({

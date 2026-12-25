@@ -200,9 +200,11 @@ export const TOOLS: ToolDef[] = [
         key: {
           type: "string",
           description:
-            "Optional: stable attempt key (e.g. 'build.windows-paths'). A newer " +
-            "attempt with the same key retires the older one from primers; " +
-            "retired entries stay in the file for audit.",
+            "Optional: key naming this one approach, not a topic (e.g. " +
+            "'pdf.parse-with-pdfminer'). Re-logging the same approach under its " +
+            "key (e.g. after its evidence changed) retires the older entry from " +
+            "primers; retired entries stay in the file for audit. Never reuse a " +
+            "key for a different approach: that hides a failure that is still true.",
         },
       },
       required: ["what"],
