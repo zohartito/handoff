@@ -161,6 +161,34 @@ test("compact primer: a repo where only tracked .handoff files changed is not di
   }
 });
 
+test("compact primer: the dirty count ignores the user's own git status settings", async () => {
+  const { save } = await import("../src/commands/save.js");
+  const { buildCompactPrimer } = await import("../src/commands/prime.js");
+  const repo = makeTmpDir();
+  const root = join(repo, "app");
+  try {
+    mkdirSync(root);
+    const git = (...args: string[]) => execFileSync("git", [
+      "-c", "user.email=t@t.test", "-c", "user.name=Test", "-c", "commit.gpgsign=false", ...args,
+    ], { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    git("init", "-q");
+    await quiet(() => init({ cwd: root }));
+    git("add", "-A", "-f");
+    git("commit", "-q", "-m", "track .handoff");
+    git("config", "status.branch", "true");
+    git("config", "color.status", "always");
+    git("config", "status.relativePaths", "false");
+    writeFileSync(join(root, "work.txt"), "unsaved\n");
+    writeFileSync(join(root, ".handoff", "decisions.md"), "changed\n");
+    await quiet(() => save({ cwd: root }));
+    const output = await buildCompactPrimer(resolveHandoffPaths(root), "generic");
+    const line = output.slice(output.indexOf("## Environment")).split("\n")[2] ?? "";
+    assert.match(line, /dirty: 1$/, line);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test("HOF-18: status distinguishes seeds from the environment init captures", async () => {
   const { status } = await import("../src/commands/status.js");
   const root = makeTmpDir();
