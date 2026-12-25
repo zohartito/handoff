@@ -6,7 +6,13 @@ import { homedir, platform } from "node:os";
 import { resolve } from "node:path";
 import { resolveHandoffPaths, type HandoffPaths } from "../format/paths.js";
 import { assertSafeStatePath, exists, readJson, readOrEmpty } from "../util/fs.js";
-import { collectGitState, commitsSince, commitsSincePathChange, handoffTrackingState } from "../util/git.js";
+import {
+  collectGitState,
+  commitsSince,
+  commitsSincePathChange,
+  handoffTrackingState,
+  STALE_COMMIT_THRESHOLD,
+} from "../util/git.js";
 import { SCHEMA_VERSION, type Meta } from "../format/types.js";
 import { loadMeta } from "../format/migrate.js";
 
@@ -17,14 +23,6 @@ type Check = { level: Level; label: string; detail?: string };
 
 /** Package name this CLI is shipped under. */
 const PACKAGE_NAME = "@zohartito/handoff";
-
-/**
- * Warn when this many commits have landed since the last `handoff save`. The
- * normal flow is `handoff save` then `git commit` (which includes the updated
- * meta.json), so a healthy repo already sits at 1 commit "since save" — the
- * threshold is well above that so only a genuinely stale artifact trips it.
- */
-const STALE_COMMIT_THRESHOLD = 10;
 
 /**
  * Warn when attempts.md / corrections.md haven't changed in this many commits.

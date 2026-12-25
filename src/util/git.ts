@@ -54,6 +54,15 @@ export async function commitsSince(cwd: string, sinceIso: string): Promise<numbe
 }
 
 /**
+ * Warn when this many commits have landed since the last `handoff save`. The
+ * normal flow is `handoff save` then `git commit` (which includes the updated
+ * meta.json), so a healthy repo already sits at 1 commit "since save" — the
+ * threshold is well above that so only a genuinely stale artifact trips it.
+ * Shared by `doctor` and the primer's handover-freshness note.
+ */
+export const STALE_COMMIT_THRESHOLD = 10;
+
+/**
  * Count commits that landed after the last one to touch `absPath`. Returns
  * null when the path was never committed (git log yields an empty sha), when
  * this isn't a repo, or on any git failure.
@@ -65,6 +74,15 @@ export async function commitsSincePathChange(cwd: string, absPath: string): Prom
   if (out === null) return null;
   const n = Number.parseInt(out, 10);
   return Number.isNaN(n) ? null : n;
+}
+
+/**
+ * True when any of `absPaths` has staged or unstaged changes against HEAD.
+ * Returns null outside a repo or on any git failure.
+ */
+export async function pathsHaveUncommittedChanges(cwd: string, absPaths: string[]): Promise<boolean | null> {
+  const out = await tryGit(["status", "--porcelain", "--untracked-files=no", "--", ...absPaths], cwd);
+  return out === null ? null : out.length > 0;
 }
 
 export async function collectGitState(cwd: string) {
