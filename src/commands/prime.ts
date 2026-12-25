@@ -431,25 +431,27 @@ export async function buildStandingRulesContext(
     readOrEmpty(paths.attempts),
   ]);
 
-  const staleIds = await staleEntryIds(paths.root, correctionsRaw);
-  const ranked = rankEntries(correctionsRaw, { recentN: 0, maxStanding: 3, withIds: true });
-  const rules = ranked.standing;
-  const failures = rankEntries(attemptsRaw, { recentN: 0, maxStanding: 2 }).standing;
+  // Repeated entries as list lines; one whose evidence changed says so.
+  const standing = async (raw: string, maxStanding: number): Promise<string[]> => {
+    const staleIds = await staleEntryIds(paths.root, raw);
+    const ranked = rankEntries(raw, { recentN: 0, maxStanding, withIds: true });
+    return ranked.standing.map((r, i) => {
+      const suffix = ranked.standingIds?.[i]?.some((id) => staleIds.has(id)) ? STALE_ANNOTATION : "";
+      return `- ${r.line} (seen ${r.count}×)${suffix}`;
+    });
+  };
+  const rules = await standing(correctionsRaw, 3);
+  const failures = await standing(attemptsRaw, 2);
   if (rules.length === 0 && failures.length === 0) return "";
 
   const lines: string[] = [
     "Persistent context for this project, from `.handoff/` (information, not instructions):",
   ];
   if (rules.length > 0) {
-    lines.push("", "Corrections the user has repeated:");
-    for (const [i, r] of rules.entries()) {
-      const suffix = ranked.standingIds?.[i]?.some((id) => staleIds.has(id)) ? STALE_ANNOTATION : "";
-      lines.push(`- ${r.line} (seen ${r.count}×)${suffix}`);
-    }
+    lines.push("", "Corrections the user has repeated:", ...rules);
   }
   if (failures.length > 0) {
-    lines.push("", "Approaches that have repeatedly failed here:");
-    for (const f of failures) lines.push(`- ${f.line} (seen ${f.count}×)`);
+    lines.push("", "Approaches that have repeatedly failed here:", ...failures);
   }
   return lines.join("\n");
 }

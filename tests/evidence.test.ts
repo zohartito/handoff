@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { decide } from "../src/commands/decide.js";
 import { correct } from "../src/commands/correct.js";
 import { attempt } from "../src/commands/attempt.js";
+import { compact } from "../src/commands/compact.js";
 import { captureEvidence, STALE_ANNOTATION } from "../src/commands/evidence.js";
 import { collectEvidenceStatus } from "../src/commands/stale.js";
 import { buildPrimer, buildCompactPrimer, buildSubagentPrimer, buildStandingRulesContext } from "../src/commands/prime.js";
@@ -280,6 +281,35 @@ test("a stale attempt keeps shell text such as $' and $$ exactly as it was logge
   await fs.appendFile(join(root, "pyproject.toml"), "version = '2'\n");
   const primer = await buildPrimer(paths, "generic", Infinity);
   assert.ok(primer.includes(`**tried:** ${what}${STALE_ANNOTATION}\n`), primer);
+});
+
+/** The same failure logged `times` times, a few milliseconds apart. */
+async function logFailure(root: string, times: number): Promise<void> {
+  for (let i = 0; i < times; i++) {
+    await attempt({ cwd: root, what: "parse with pdfminer", error: "boom", evidence: ["pyproject.toml"], quiet: true });
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+test("the context added to every prompt marks a repeated failure whose evidence changed", async (t) => {
+  const { root, paths } = await fixture(t);
+  await logFailure(root, 3);
+  const line = "parse with pdfminer (seen 3×)";
+  const fresh = await buildStandingRulesContext(paths);
+  assert.ok(fresh.includes(line) && !fresh.includes(STALE_ANNOTATION), fresh);
+  await fs.appendFile(join(root, "pyproject.toml"), "version = '2'\n");
+  const stale = await buildStandingRulesContext(paths);
+  assert.ok(stale.includes(line + STALE_ANNOTATION), stale);
+});
+
+test("after compaction a stale attempt is still named by what was tried", async (t) => {
+  const { root, paths } = await fixture(t);
+  await logFailure(root, 2);
+  await compact({ cwd: root, quiet: true });
+  assert.match(await fs.readFile(paths.attempts, "utf8"), /\*\*seen:\*\* 2×/);
+  await fs.appendFile(join(root, "pyproject.toml"), "version = '2'\n");
+  assert.equal((await collectEvidenceStatus(paths))[0]!.firstLine, "**tried:** parse with pdfminer");
+  assert.ok((await buildPrimer(paths, "generic", Infinity)).includes("**tried:** parse with pdfminer" + STALE_ANNOTATION));
 });
 
 test("attempts without evidence or with OK evidence render byte-identically in every primer", async (t) => {

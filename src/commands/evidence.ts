@@ -76,7 +76,7 @@ export async function staleEntryIds(root: string, raw: string): Promise<Set<stri
 /** First content line, excluding timestamp and provenance fields. */
 export function evidenceEntryFirstLine(entry: string): string {
   return entry.split("\n").find((line) => line.trim() &&
-    !/^#|^---|^\*\*(?:key|source|evidence|superseded|revoked-by|revoked-at):\*\*/i.test(line)) ?? "";
+    !/^#|^---|^\*\*(?:key|source|evidence|seen|superseded|revoked-by|revoked-at):\*\*/i.test(line)) ?? "";
 }
 
 /** Preserve the full log's formatting; only stale active entries gain a suffix. */
