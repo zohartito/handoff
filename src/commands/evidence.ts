@@ -86,6 +86,7 @@ export async function annotateEvidence(root: string, raw: string): Promise<strin
   return raw.split(/(?=^## )/m).map((block) => {
     if (isSuperseded(block) || !stale.has(entryId(block))) return block;
     const firstLine = evidenceEntryFirstLine(block);
-    return firstLine ? block.replace(firstLine, firstLine + STALE_ANNOTATION) : block;
+    // A function, because a replacement string would expand "$'" and "$$" in a shell command.
+    return firstLine ? block.replace(firstLine, () => firstLine + STALE_ANNOTATION) : block;
   }).join("");
 }

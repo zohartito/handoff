@@ -273,6 +273,15 @@ test("full, compact and subagent primers annotate attempts with changed evidence
   assert.equal(await fs.readFile(paths.attempts, "utf8"), before);
 });
 
+test("a stale attempt keeps shell text such as $' and $$ exactly as it was logged", async (t) => {
+  const { root, paths } = await fixture(t);
+  const what = "grep -E 'foo$' app.log && echo $$";
+  await attempt({ cwd: root, what, error: "boom", evidence: ["pyproject.toml"], quiet: true });
+  await fs.appendFile(join(root, "pyproject.toml"), "version = '2'\n");
+  const primer = await buildPrimer(paths, "generic", Infinity);
+  assert.ok(primer.includes(`**tried:** ${what}${STALE_ANNOTATION}\n`), primer);
+});
+
 test("attempts without evidence or with OK evidence render byte-identically in every primer", async (t) => {
   const { root, paths } = await fixture(t);
   await attempt({ cwd: root, what: "parse with pdfminer", error: "boom", quiet: true });
