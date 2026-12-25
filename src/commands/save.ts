@@ -33,7 +33,8 @@ export async function save(opts: { cwd?: string } = {}): Promise<void> {
     `- user: ${safeUser()}`,
     `- node: ${process.version}`,
     `- cwd: \`${cwd}\``,
-    git ? `- git branch: \`${git.branch ?? "(detached)"}\`` : `- git: (not a repo)`,
+    git ? `- git branch: \`${git.branch || "(detached)"}\`` : `- git: (not a repo)`,
+    git && git.head ? `- git head: \`${git.head}\`` : null,
     git && git.status ? `\n### git status\n\n\`\`\`\n${git.status}\n\`\`\`` : null,
     git && git.lastCommits
       ? `\n### recent commits\n\n\`\`\`\n${git.lastCommits}\n\`\`\``
@@ -56,7 +57,7 @@ export async function save(opts: { cwd?: string } = {}): Promise<void> {
   await writeFileSafe(paths.handoverRecord, renderHandoverRecord(record));
 
   console.log(`saved at ${new Date().toISOString()}`);
-  if (git) console.log(`git: ${git.branch ?? "(detached)"}, ${countLines(git.status)} changes`);
+  if (git) console.log(`git: ${git.branch || "(detached)"}, ${countLines(git.status)} changes`);
 }
 
 function safeUser(): string {

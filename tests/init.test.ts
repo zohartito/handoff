@@ -106,6 +106,107 @@ test("HOF-17: real save output appears in the compact environment summary", asyn
   assert.match(output, /os: /);
 });
 
+test("compact primer: a note about commits is not reported as the HEAD", async () => {
+  const { buildCompactPrimer } = await import("../src/commands/prime.js");
+  const root = makeTmpDir();
+  await quiet(() => init({ cwd: root }));
+  const file = resolveHandoffPaths(root).environment;
+  writeFileSync(file, readFileSync(file, "utf8") + "\n- commit: sign off every commit\n");
+  assert.doesNotMatch(await buildCompactPrimer(resolveHandoffPaths(root), "generic"), /head: /);
+});
+
+test("save in a git repo: compact primer carries the exact HEAD sha and dirty count", async () => {
+  const { save } = await import("../src/commands/save.js");
+  const { buildCompactPrimer } = await import("../src/commands/prime.js");
+  const root = makeTmpDir();
+  try {
+    const git = (...args: string[]) => execFileSync("git", [
+      "-c", "user.email=t@t.test", "-c", "user.name=Test", "-c", "commit.gpgsign=false", ...args,
+    ], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    git("init", "-q");
+    writeFileSync(join(root, "README.md"), "one\n");
+    git("add", "README.md");
+    git("commit", "-q", "-m", "first");
+    const sha = git("rev-parse", "HEAD");
+    await quiet(() => init({ cwd: root }));
+    writeFileSync(join(root, "README.md"), "two\n");
+    await quiet(() => save({ cwd: root }));
+
+    const env = readFileSync(resolveHandoffPaths(root).environment, "utf8");
+    assert.ok(env.includes(`- git head: \`${sha}\``), "save must record the full HEAD sha");
+    const output = await buildCompactPrimer(resolveHandoffPaths(root), "generic");
+    const line = output.slice(output.indexOf("## Environment")).split("\n")[2] ?? "";
+    assert.match(line, /os: .+\| node: .+\| branch: [^`|]+ \|/);
+    assert.ok(line.includes(`head: ${sha.slice(0, 12)}`), line);
+    // Only ` M README.md`; handoff's own `?? .handoff/` is not uncommitted work.
+    assert.match(line, /dirty: 1$/);
+    // Git on Windows can check the same file out with CRLF line endings.
+    writeFileSync(resolveHandoffPaths(root).environment, env.replace(/\n/g, "\r\n"));
+    assert.ok((await buildCompactPrimer(resolveHandoffPaths(root), "generic")).includes(line));
+
+    git("checkout", "-q", "--detach");
+    await quiet(() => save({ cwd: root }));
+    const detached = await buildCompactPrimer(resolveHandoffPaths(root), "generic");
+    assert.ok(detached.includes(`branch: (detached) | head: ${sha.slice(0, 12)}`), detached);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("compact primer: a repo where only tracked .handoff files changed is not dirty", async () => {
+  const { save } = await import("../src/commands/save.js");
+  const { buildCompactPrimer } = await import("../src/commands/prime.js");
+  const root = makeTmpDir();
+  try {
+    const git = (...args: string[]) => execFileSync("git", [
+      "-c", "user.email=t@t.test", "-c", "user.name=Test", "-c", "commit.gpgsign=false", ...args,
+    ], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    git("init", "-q");
+    await quiet(() => init({ cwd: root }));
+    git("add", "-A", "-f");
+    git("commit", "-q", "-m", "track .handoff");
+    // Two changed files: git output is trimmed, so the first line loses its leading space.
+    writeFileSync(join(root, ".handoff", "current-task.md"), "changed\n");
+    writeFileSync(join(root, ".handoff", "decisions.md"), "changed\n");
+    await quiet(() => save({ cwd: root }));
+    const output = await buildCompactPrimer(resolveHandoffPaths(root), "generic");
+    const line = output.slice(output.indexOf("## Environment")).split("\n")[2] ?? "";
+    assert.match(line, /head: /);
+    assert.doesNotMatch(line, /dirty/, line);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("compact primer: the dirty count ignores the user's own git status settings", async () => {
+  const { save } = await import("../src/commands/save.js");
+  const { buildCompactPrimer } = await import("../src/commands/prime.js");
+  const repo = makeTmpDir();
+  const root = join(repo, "app");
+  try {
+    mkdirSync(root);
+    const git = (...args: string[]) => execFileSync("git", [
+      "-c", "user.email=t@t.test", "-c", "user.name=Test", "-c", "commit.gpgsign=false", ...args,
+    ], { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    git("init", "-q");
+    await quiet(() => init({ cwd: root }));
+    git("add", "-A", "-f");
+    git("commit", "-q", "-m", "track .handoff");
+    git("config", "status.branch", "true");
+    git("config", "color.status", "always");
+    git("config", "status.relativePaths", "false");
+    git("config", "status.showUntrackedFiles", "no");
+    writeFileSync(join(root, "work.txt"), "unsaved\n");
+    writeFileSync(join(root, ".handoff", "decisions.md"), "changed\n");
+    await quiet(() => save({ cwd: root }));
+    const output = await buildCompactPrimer(resolveHandoffPaths(root), "generic");
+    const line = output.slice(output.indexOf("## Environment")).split("\n")[2] ?? "";
+    assert.match(line, /dirty: 1$/, line);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test("HOF-18: status distinguishes seeds from the environment init captures", async () => {
   const { status } = await import("../src/commands/status.js");
   const root = makeTmpDir();
