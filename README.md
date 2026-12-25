@@ -178,6 +178,10 @@ Vault resolution: `--vault` wins over `HANDOFF_OBSIDIAN_VAULT`. No vault configu
 
 Searches six files in discovered `.handoff/` projects: `task.md`, `progress.md`, `decisions.md`, `corrections.md`, `attempts.md`, and `HANDOFF.md`. Other files (including open loops, identity and transcripts) are not searched. Results are ranked and grouped by project. Default roots: `$HOME` plus common code dirs (`~/code`, `~/repos`, `~/dev`, `~/projects`, `~/src`, `~/work`, `~/Documents/GitHub`, `~/SynologyDrive`). Override with `--root` (repeatable) or `HANDOFF_SEARCH_ROOTS` (colon/semicolon separated). Ranking: exact-word > project recency > file order.
 
+### `handoff recall [query] [--session <path|id>] [--limit <n>] [--window <a:b>]`
+
+Searches the raw Claude Code session transcript instead of the summarized `.handoff/` files, for a request made earlier in a long or compacted session that the primer no longer carries. User and assistant text turns are loaded into an in-memory SQLite FTS5 table (`node:sqlite`, nothing written to disk or to `.handoff/`) and ranked with bm25; each hit is printed verbatim with its turn index, a long turn as the 2,000 characters around the match. `--window a:b` prints turns `a` to `b` in full instead. `--session` takes a JSONL path or a session id; the default is the newest session for this project. Labelled secrets and common key formats are redacted (a password written as plain prose is not recognized), and output over 20,000 characters ends between two turns and says how to read on. The MCP tool `handoff_recall` does the same.
+
 ### `handoff patterns [--top <n>] [--root <path>...]`
 
 Aggregates correction themes, failure modes, and initial source-tool attribution across discovered `.handoff/` projects. Its separate walker defaults to `$HOME`, `~/Documents`, `~/code`, `~/Projects`, `~/src`, `~/repos`, `~/dev`, and `~/workspace`; use `--root` or `HANDOFF_SEARCH_ROOTS` to choose explicit roots for either command. Tokenizes corrections/attempts (unigrams + bigrams, stopwords filtered), tags each theme with the project languages it appeared in, and counts each project once under its initial `meta.sourceTool`. These are source attribution counts; switches and tool-use events are not counted. Useful for spotting recurring mistakes you keep correcting LLMs about.
@@ -367,13 +371,14 @@ Codex and Gemini also support the switch workflow: `handoff switch codex`, `hand
 
 `handoff switch` and `handoff ingest` cover tools with on-disk session logs. For tools that store nothing readable (the ChatGPT app) or a format handoff has no ingest adapter for (Kimi Code), the clipboard primer used to be the only path. `handoff mcp` replaces that with a native one: a stdio [Model Context Protocol](https://modelcontextprotocol.io) server (JSON-RPC 2.0, protocol version `2025-06-18`) that any MCP-speaking agent can call mid-conversation. It is hand-rolled — no `@modelcontextprotocol/sdk`, no new dependency; `commander` is still the only runtime dependency.
 
-It exposes six tools:
+It exposes seven tools:
 
 | Tool | Kind | Purpose |
 | --- | --- | --- |
 | `handoff_context` | read | The compact primer: task, open loops, standing corrections, recent failed attempts. |
 | `handoff_open_loops` | read | The project's unfinished work. |
 | `handoff_status` | read | Which `.handoff/` files are populated vs template, with sizes + snapshot time (staleness signal). |
+| `handoff_recall` | read | Verbatim, bm25-ranked turns from the raw session transcript, or a window `a:b` of turns. |
 | `handoff_log_correction` | write | Record that the user corrected the agent. |
 | `handoff_log_attempt` | write | Record a failed approach so no future session repeats it. |
 | `handoff_log_decision` | write | Record a decision and its reasoning. |

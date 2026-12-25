@@ -253,3 +253,32 @@ test("HOF-21: latest ingest refuses sibling sessions unless explicitly selected"
   assert.equal(explicit.status, 0, explicit.stderr);
   assert.match(await readFile(join(project, ".handoff/ingested-context.md"), "utf8"), /SIBLING_ONLY_MARKER/);
 });
+
+test("findClaudeSessionFile resolves latest session for a project path with spaces", async () => {
+  const { mkdtemp, mkdir, writeFile, realpath } = await import("node:fs/promises");
+  const { findClaudeSessionFile } = await import("../src/commands/ingest.js");
+  const root = await realpath(await mkdtemp(join(tmpdir(), "handoff-space-path-")));
+  const project = join(root, "Fall 2026", "302A");
+  const home = join(root, "home");
+  await mkdir(project, { recursive: true });
+  // Claude Code's folder name: every non-alphanumeric character becomes `-`.
+  const sessions = join(home, ".claude", "projects", project.replace(/[^a-zA-Z0-9]/g, "-"));
+  await mkdir(sessions, { recursive: true });
+  const file = join(sessions, "space-session.jsonl");
+  await writeFile(file, JSON.stringify({
+    type: "user", cwd: project, timestamp: "2026-11-16T09:00:00Z",
+    sessionId: "space-session", message: { role: "user", content: "hello" },
+  }) + "\n");
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  try {
+    assert.equal(await findClaudeSessionFile(project), file);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});

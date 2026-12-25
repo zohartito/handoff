@@ -21,6 +21,7 @@ import { switchTool } from "./commands/switch.js";
 import { doctor } from "./commands/doctor.js";
 import { obsidian } from "./commands/obsidian.js";
 import { search } from "./commands/search.js";
+import { recall } from "./commands/recall.js";
 import { patterns } from "./commands/patterns.js";
 import { verify } from "./commands/verify.js";
 import { runMcpServer } from "./mcp/server.js";
@@ -324,6 +325,20 @@ program
       roots: opts.root && opts.root.length > 0 ? opts.root : undefined,
       limit: opts.limit,
       caseSensitive: opts.caseSensitive,
+    });
+  });
+
+program
+  .command("recall [query]")
+  .description("search the raw Claude Code session transcript and return matching turns verbatim (read-only)")
+  .option("--session <path|id>", "session JSONL path or Claude Code session id (default: latest for this project)")
+  .option("--limit <n>", "max turns (default: 5, max 50)", (v) => parseInt(v, 10))
+  .option("--window <a:b>", "read turns a..b verbatim instead of searching")
+  .action(async (query, opts) => {
+    await recall(query, {
+      session: opts.session,
+      limit: Number.isFinite(opts.limit) ? opts.limit : undefined,
+      window: opts.window,
     });
   });
 
