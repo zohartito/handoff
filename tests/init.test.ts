@@ -106,6 +106,15 @@ test("HOF-17: real save output appears in the compact environment summary", asyn
   assert.match(output, /os: /);
 });
 
+test("compact primer: a note about commits is not reported as the HEAD", async () => {
+  const { buildCompactPrimer } = await import("../src/commands/prime.js");
+  const root = makeTmpDir();
+  await quiet(() => init({ cwd: root }));
+  const file = resolveHandoffPaths(root).environment;
+  writeFileSync(file, readFileSync(file, "utf8") + "\n- commit: sign off every commit\n");
+  assert.doesNotMatch(await buildCompactPrimer(resolveHandoffPaths(root), "generic"), /head: /);
+});
+
 test("save in a git repo: compact primer carries the exact HEAD sha and dirty count", async () => {
   const { save } = await import("../src/commands/save.js");
   const { buildCompactPrimer } = await import("../src/commands/prime.js");
@@ -131,6 +140,14 @@ test("save in a git repo: compact primer carries the exact HEAD sha and dirty co
     assert.ok(line.includes(`head: ${sha.slice(0, 12)}`), line);
     // Only ` M README.md`; handoff's own `?? .handoff/` is not uncommitted work.
     assert.match(line, /dirty: 1$/);
+    // Git on Windows can check the same file out with CRLF line endings.
+    writeFileSync(resolveHandoffPaths(root).environment, env.replace(/\n/g, "\r\n"));
+    assert.ok((await buildCompactPrimer(resolveHandoffPaths(root), "generic")).includes(line));
+
+    git("checkout", "-q", "--detach");
+    await quiet(() => save({ cwd: root }));
+    const detached = await buildCompactPrimer(resolveHandoffPaths(root), "generic");
+    assert.ok(detached.includes(`branch: (detached) | head: ${sha.slice(0, 12)}`), detached);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -178,6 +195,7 @@ test("compact primer: the dirty count ignores the user's own git status settings
     git("config", "status.branch", "true");
     git("config", "color.status", "always");
     git("config", "status.relativePaths", "false");
+    git("config", "status.showUntrackedFiles", "no");
     writeFileSync(join(root, "work.txt"), "unsaved\n");
     writeFileSync(join(root, ".handoff", "decisions.md"), "changed\n");
     await quiet(() => save({ cwd: root }));

@@ -75,10 +75,11 @@ export async function collectGitState(cwd: string) {
     tryGit(["branch", "--show-current"], cwd),
     // Exact commit the saved state corresponds to; null before the first commit.
     tryGit(["rev-parse", "HEAD"], cwd),
-    // Fixed settings: the user's own could add a branch line, colors or paths from the repo root.
+    // Fixed settings: the user's own could add a branch line, colors or paths from the repo root,
+    // or leave out new files.
     tryGit([
       "-c", "status.branch=false", "-c", "color.status=false", "-c", "status.relativePaths=true",
-      "status", "--short",
+      "-c", "status.showUntrackedFiles=normal", "status", "--short",
     ], cwd),
     tryGit(["log", "-5", "--oneline"], cwd),
     tryGit(["diff", "--stat"], cwd),
