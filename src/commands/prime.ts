@@ -1,5 +1,6 @@
 import { resolveHandoffPaths, type HandoffPaths } from "../format/paths.js";
 import { exists, readOrEmpty } from "../util/fs.js";
+import { commitsSincePathChange, STALE_COMMIT_THRESHOLD } from "../util/git.js";
 import type { Meta } from "../format/types.js";
 import { loadMeta } from "../format/migrate.js";
 import { rankEntries, splitEntries, isSuperseded, condenseEntry, entryId, type RankedEntries } from "./ranking.js";
@@ -204,9 +205,10 @@ export async function buildPrimer(
   const meta = await loadMeta(paths.meta);
   const parts: Array<{ title: string; body: string }> = [];
 
+  const freshness = await handoverFreshness(paths);
   parts.push({
     title: "Preamble",
-    body: preambleFor(tool, meta),
+    body: [preambleFor(tool, meta), freshness && renderFreshnessNote(freshness)].filter(Boolean).join("\n\n"),
   });
 
   // Rate-limit protocol sits right after the preamble so it's the first
@@ -262,6 +264,46 @@ export async function buildPrimer(
   const withHeader = `# HANDOFF PRIMER\n\n${assembled}\n`;
 
   return withHeader.length > maxChars ? truncate(withHeader, maxChars) : withHeader;
+}
+
+export type HandoverFreshness = { commits: number; files: string[] };
+
+/**
+ * How far the handover narrative (task / progress / open-loops) lags git.
+ *
+ * `Snapshot updated:` in the preamble only reflects the last `save`, which
+ * refreshes environment.md and meta.json but never the hand-written files — so
+ * a resuming agent can read a months-old "in flight" list as current. This
+ * counts commits since each non-empty file last changed and reports when even
+ * the freshest one is STALE_COMMIT_THRESHOLD (shared with `doctor`) or more
+ * behind: one moved file means the narrative is being kept. Returns null
+ * outside git, when the files are empty or uncommitted, or when fresh.
+ */
+export async function handoverFreshness(paths: HandoffPaths): Promise<HandoverFreshness | null> {
+  const files = [
+    ["task.md", paths.task],
+    ["progress.md", paths.progress],
+    ["open-loops.md", paths.openLoops],
+  ] as const;
+  const counts = await Promise.all(files.map(async ([name, p]) =>
+    cleanBody(await readOrEmpty(p)) ? { name, n: await commitsSincePathChange(paths.root, p) } : null));
+  const tracked = counts.filter((c): c is { name: typeof files[number][0]; n: number } => c?.n != null);
+  if (tracked.length === 0) return null;
+  const commits = Math.min(...tracked.map((t) => t.n));
+  return commits >= STALE_COMMIT_THRESHOLD ? { commits, files: tracked.map((t) => t.name) } : null;
+}
+
+/** Information, not an imperative — same phrasing rule as the standing-rules context. */
+export function renderFreshnessNote(f: HandoverFreshness): string {
+  return `Note (information only): ${f.files.join(", ")} last changed ${f.commits}+ commits ago; verify against git.`;
+}
+
+/** Add the freshness note after `anchor` only when the budgeted primer still fits. */
+async function withFreshnessNote(paths: HandoffPaths, out: string, anchor: string, budget: number): Promise<string> {
+  const freshness = await handoverFreshness(paths);
+  if (!freshness || !out.includes(anchor)) return out;
+  const next = out.replace(anchor, () => `${anchor}\n${renderFreshnessNote(freshness)}`);
+  return next.length <= budget ? next : out;
 }
 
 function preambleFor(tool: Tool, meta: Meta | null): string {
@@ -634,7 +676,8 @@ export async function buildCompactPrimer(
 ): Promise<string> {
   const parts: string[] = [];
   parts.push(`# HANDOFF PRIMER (compact)`);
-  parts.push(compactPreambleFor(tool));
+  const preamble = compactPreambleFor(tool);
+  parts.push(preamble);
 
   // Rate-limit protocol — top-of-mind so the agent knows how to bail cleanly.
   parts.push(`## Rate-limit protocol\n\n${rateLimitSection(tool, "compact")}`);
@@ -724,7 +767,7 @@ export async function buildCompactPrimer(
   const record = await computeHandoverRecord(paths, "compact");
   parts.push(`## Handover fidelity\n\n${renderLossLine(record)}`);
 
-  return shedToBudget(parts, budget);
+  return withFreshnessNote(paths, shedToBudget(parts, budget), preamble, budget);
 }
 
 /**
@@ -847,5 +890,5 @@ export async function buildSubagentPrimer(
   const record = await computeHandoverRecord(paths, "subagent");
   parts.push(`## Handover fidelity\n\n${renderLossLine(record)}`);
 
-  return shedToBudget(parts, budget);
+  return withFreshnessNote(paths, shedToBudget(parts, budget), TRUST_BOUNDARY_SHORT, budget);
 }

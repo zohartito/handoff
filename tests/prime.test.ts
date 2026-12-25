@@ -618,3 +618,71 @@ test("HOF-30: the compact rate-limit correction command executes", async () => {
   const result = spawnSync(process.execPath, [fileURLToPath(new URL("../src/cli.js", import.meta.url)), ...args], { cwd: paths.root, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
 });
+
+// --- handover freshness note ------------------------------------------------
+
+/** Commit the realistic `.handoff/`, then add `stale` empty commits on top. */
+async function gitHandoff(stale: number): Promise<ReturnType<typeof resolveHandoffPaths>> {
+  const { execFileSync } = await import("node:child_process");
+  const paths = scaffoldRealisticHandoff();
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: paths.root, stdio: "ignore" });
+  git("init", "-q");
+  git("config", "user.email", "t@t.test");
+  git("config", "user.name", "Test");
+  git("config", "commit.gpgsign", "false");
+  git("add", ".handoff");
+  git("commit", "-q", "-m", "handoff state");
+  for (let i = 0; i < stale; i++) git("commit", "-q", "--allow-empty", "-m", `work ${i}`);
+  return paths;
+}
+
+/** Run the real CLI (compiled alongside the tests) and return its stdout. */
+async function cli(cwd: string, ...args: string[]): Promise<string> {
+  const { execFileSync } = await import("node:child_process");
+  const entry = fileURLToPath(new URL("../src/cli.js", import.meta.url));
+  return execFileSync(process.execPath, [entry, ...args], { cwd, encoding: "utf8", input: JSON.stringify({ cwd }) });
+}
+
+const STALE_LINE = /Note \(information only\): task\.md, progress\.md, open-loops\.md last changed 12\+ commits ago; verify against git\./g;
+
+test("freshness: 12 commits since task/progress/open-loops changed → hook and prime carry one stale line", async () => {
+  const paths = await gitHandoff(12);
+  const context = JSON.parse(await cli(paths.root, "hook", "session-start")).hookSpecificOutput.additionalContext as string;
+  assert.equal(context.match(STALE_LINE)?.length, 1, context.slice(0, 1500));
+  const primeOut = await cli(paths.root, "prime", "--tool", "generic");
+  assert.equal(primeOut.match(STALE_LINE)?.length, 1);
+  // Placed in the preamble, ahead of the task.
+  assert.ok(primeOut.indexOf("Note (information only)") < primeOut.indexOf("## Task"));
+});
+
+test("freshness: recently edited handover or no git repo → no line", async () => {
+  const fresh = await gitHandoff(3);
+  assert.doesNotMatch(await buildPrimer(fresh, "generic", Infinity), /Note \(information only\)/);
+  // One file moving is enough: the narrative is being kept.
+  const { execFileSync } = await import("node:child_process");
+  const old = await gitHandoff(12);
+  writeFileSync(old.progress, "# Progress\n\n## Done\n\n- shipped the parser\n");
+  execFileSync("git", ["commit", "-q", "-am", "progress"], { cwd: old.root, stdio: "ignore" });
+  assert.doesNotMatch(await buildPrimer(old, "generic", Infinity), /Note \(information only\)/);
+  assert.doesNotMatch(await buildPrimer(scaffoldRealisticHandoff(), "generic", Infinity), /Note \(information only\)/);
+});
+
+test("freshness: compact and subagent primers stay within budget and phrase the line as information", async () => {
+  const paths = await gitHandoff(12);
+  const compact = await buildCompactPrimer(paths, "generic");
+  const subagent = await buildSubagentPrimer(paths, "generic");
+  assert.ok(compact.length <= COMPACT_THRESHOLD, `compact ${compact.length}`);
+  assert.ok(subagent.length <= 1900, `subagent ${subagent.length}`);
+  // With room to spare the note rides along, phrased as information.
+  for (const out of [await buildSubagentPrimer(paths, "generic", 4000), await buildCompactPrimer(paths, "generic", 4000)]) {
+    const line = out.split("\n").find((l) => l.startsWith("Note (information only)"));
+    assert.ok(line, out.slice(0, 600));
+    assert.match(line, /^Note \(information only\): .* 12\+ commits ago; verify against git\.$/);
+  }
+  // At a full budget it never trades real content for the note.
+  for (const budget of [COMPACT_THRESHOLD, 900]) {
+    assert.equal(await buildCompactPrimer(paths, "generic", budget),
+      await buildCompactPrimer(scaffoldRealisticHandoff(), "generic", budget));
+  }
+  assert.equal(subagent, await buildSubagentPrimer(scaffoldRealisticHandoff(), "generic"));
+});

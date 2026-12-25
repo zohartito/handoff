@@ -83,6 +83,12 @@ Regression coverage lives in `tests/evidence.test.ts`.
 `wiki distill` writes `_Source: corrections.md#<id>_` per entry; the full primer flags wiki
 entries whose source correction is superseded or gone (`annotateWikiSources`, `tests/wiki.test.ts`).
 
+## Handover freshness
+`handoverFreshness` (`src/commands/prime.ts`) counts commits since task/progress/open-loops last changed.
+When even the freshest is `STALE_COMMIT_THRESHOLD` (`src/util/git.ts`, shared with doctor) or more behind,
+the full primer/SessionStart hook adds one info-only note; compact/subagent primers carry it only if it fits.
+Coverage: `tests/prime.test.ts` ("freshness:").
+
 ## Keyed revocation (HOF-06)
 `splitEntries` keeps fenced Markdown headings and dividers inside their owning entry,
 so filtering a revoked fact removes its entire body. Preserve this boundary in primers;
