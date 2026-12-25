@@ -587,9 +587,11 @@ export async function parseSessionEvents(
 
     if (e.type === "user") {
       const content = e.message?.content;
+      // Claude Code also stores compaction summaries, injected text and subagent tasks as user entries.
+      const typed = !e.isCompactSummary && !e.isMeta && !e.isSidechain;
       if (typeof content === "string") {
         userMsgs.push({ ts: e.timestamp, text: content });
-        turns.push({ role: "user", ts: e.timestamp ?? null, text: content });
+        if (typed) turns.push({ role: "user", ts: e.timestamp ?? null, text: content });
         userTurns.push({
           ts: e.timestamp,
           text: content,
@@ -610,7 +612,7 @@ export async function parseSessionEvents(
           .trim();
         if (spoken) {
           userMsgs.push({ ts: e.timestamp, text: spoken });
-          turns.push({ role: "user", ts: e.timestamp ?? null, text: spoken });
+          if (typed) turns.push({ role: "user", ts: e.timestamp ?? null, text: spoken });
           userTurns.push({
             ts: e.timestamp,
             text: spoken,

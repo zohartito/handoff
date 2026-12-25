@@ -1,3 +1,5 @@
+import { constants } from "node:buffer";
+import { promises as fs } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { resolve } from "node:path";
 import { exists } from "../util/fs.js";
@@ -25,13 +27,16 @@ export type RecallOpts = {
   window?: string;
 };
 
-export type RecallTurn = SessionTurn & { seq: number };
+export type RecallTurn = SessionTurn & {
+  seq: number;
+  /** Where the best match starts in `text`. Turns read with a window have none. */
+  at?: number;
+};
 export type RecallResult = { file: string; total: number; turns: RecallTurn[] };
 
 const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 50;
-const MAX_WINDOW = 50;
-const MAX_TURN_CHARS = 2000;
+const MAX_HIT_CHARS = 2000;
 const MAX_OUTPUT_CHARS = 20000;
 
 /** Load turns into an in-memory FTS5 table, then lock it read-only. */
@@ -67,7 +72,7 @@ export function parseWindow(spec: string): [number, number] {
   const a = Number(m[1]);
   const b = Number(m[2]);
   if (b < a) throw new Error(`--window end ${b} is before start ${a}`);
-  return [a, Math.min(b, a + MAX_WINDOW - 1)];
+  return [a, b];
 }
 
 async function resolveSession(session: string | undefined, cwd: string): Promise<string> {
@@ -86,6 +91,11 @@ async function resolveSession(session: string | undefined, cwd: string): Promise
 /** Ranked hits for `query`, or the verbatim turns in `window`. */
 export async function recallTurns(query: string, opts: RecallOpts = {}): Promise<RecallResult> {
   const file = await resolveSession(opts.session, opts.cwd ?? process.cwd());
+  // Node can't hold a longer text, and the parser would take such a file for an empty one.
+  const { size } = await fs.stat(file);
+  if (size > constants.MAX_STRING_LENGTH) {
+    throw new Error(`session file is too large to read (${Math.round(size / 1e6)} MB, the limit is ${Math.floor(constants.MAX_STRING_LENGTH / 1e6)} MB): ${file}`);
+  }
   const { turns } = await parseSessionEvents(file, 0, Infinity);
   const db = buildRecallIndex(turns);
   try {
@@ -98,7 +108,8 @@ export async function recallTurns(query: string, opts: RecallOpts = {}): Promise
       if (!expr) throw new Error("recall needs a query with at least one word, or --window a:b");
       const limit = Math.min(Math.max(1, Math.trunc(opts.limit ?? DEFAULT_LIMIT)), MAX_LIMIT);
       rows = db
-        .prepare("SELECT seq, role, ts, text FROM turns WHERE turns MATCH ? ORDER BY bm25(turns), seq LIMIT ?")
+        // The snippet is the part of the text that holds the most different query words.
+        .prepare("SELECT seq, role, ts, text, snippet(turns, 3, '', '', '', 32) AS part FROM turns WHERE turns MATCH ? ORDER BY bm25(turns), seq LIMIT ?")
         .all(expr, limit);
     }
     return {
@@ -109,6 +120,7 @@ export async function recallTurns(query: string, opts: RecallOpts = {}): Promise
         role: r.role as SessionTurn["role"],
         ts: r.ts ? String(r.ts) : null,
         text: String(r.text),
+        ...(r.part === undefined ? {} : { at: String(r.text).indexOf(String(r.part)) }),
       })),
     };
   } finally {
@@ -116,18 +128,35 @@ export async function recallTurns(query: string, opts: RecallOpts = {}): Promise
   }
 }
 
-/** Render a result as plain text: redacted, per-turn and total capped. */
+/** A window shows the whole turn; a hit shows the part around its best match. */
+function excerpt(t: RecallTurn): string {
+  const text = redactSecrets(t.text); // before cutting, so no secret loses its label
+  const max = t.at === undefined ? MAX_OUTPUT_CHARS : MAX_HIT_CHARS;
+  if (text.length <= max) return text;
+  const at = redactSecrets(t.text.slice(0, t.at ?? 0)).length;
+  const start = Math.max(0, Math.min(at - max / 4, text.length - max));
+  return (start > 0 ? "\u2026" : "") + text.slice(start, start + max) + (start + max < text.length ? "\u2026" : "");
+}
+
+/** Render a result as plain text: redacted, and ended between two turns when it gets too long. */
 export function formatRecall(result: RecallResult): string {
-  const head = `recall: ${result.file} (${result.total} turns, ${result.turns.length} shown)`;
-  if (result.turns.length === 0) return `${head}\nNo matching turns.`;
-  const blocks = result.turns.map((t) => {
-    let text = redactSecrets(t.text);
-    if (text.length > MAX_TURN_CHARS) text = text.slice(0, MAX_TURN_CHARS - 1) + "\u2026";
-    return `## turn ${t.seq} · ${t.role}${t.ts ? ` · ${t.ts}` : ""}\n${text}`;
-  });
-  let out = [head, ...blocks].join("\n\n");
-  if (out.length > MAX_OUTPUT_CHARS) out = out.slice(0, MAX_OUTPUT_CHARS - 1) + "\u2026";
-  return out;
+  const blocks: string[] = [];
+  let size = 0;
+  for (const t of result.turns) {
+    const block = `## turn ${t.seq} · ${t.role}${t.ts ? ` · ${t.ts}` : ""}\n${excerpt(t)}`;
+    size += block.length;
+    if (blocks.length > 0 && size > MAX_OUTPUT_CHARS) break;
+    blocks.push(block);
+  }
+  const head = `recall: ${result.file} (${result.total} turns, ${blocks.length} shown)`;
+  if (blocks.length === 0) return `${head}\nNo matching turns.`;
+  const [next, ...others] = result.turns.slice(blocks.length);
+  if (next) {
+    blocks.push(next.at === undefined
+      ? `Stopped before turn ${next.seq}. Read on with window ${next.seq}:${(others.at(-1) ?? next).seq}.`
+      : `${others.length + 1} more matches not shown. Use a narrower query.`);
+  }
+  return [head, ...blocks].join("\n\n");
 }
 
 /** CLI entry point. */
