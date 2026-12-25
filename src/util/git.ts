@@ -76,6 +76,15 @@ export async function commitsSincePathChange(cwd: string, absPath: string): Prom
   return Number.isNaN(n) ? null : n;
 }
 
+/**
+ * True when any of `absPaths` has staged or unstaged changes against HEAD.
+ * Returns null outside a repo or on any git failure.
+ */
+export async function pathsHaveUncommittedChanges(cwd: string, absPaths: string[]): Promise<boolean | null> {
+  const out = await tryGit(["status", "--porcelain", "--untracked-files=no", "--", ...absPaths], cwd);
+  return out === null ? null : out.length > 0;
+}
+
 export async function collectGitState(cwd: string) {
   const isRepo = (await tryGit(["rev-parse", "--is-inside-work-tree"], cwd)) === "true";
   if (!isRepo) return null;

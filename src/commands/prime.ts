@@ -1,6 +1,6 @@
 import { resolveHandoffPaths, type HandoffPaths } from "../format/paths.js";
 import { exists, readOrEmpty } from "../util/fs.js";
-import { commitsSincePathChange, STALE_COMMIT_THRESHOLD } from "../util/git.js";
+import { commitsSincePathChange, pathsHaveUncommittedChanges, STALE_COMMIT_THRESHOLD } from "../util/git.js";
 import type { Meta } from "../format/types.js";
 import { loadMeta } from "../format/migrate.js";
 import { rankEntries, splitEntries, isSuperseded, condenseEntry, entryId, type RankedEntries } from "./ranking.js";
@@ -277,7 +277,8 @@ export type HandoverFreshness = { commits: number; files: string[] };
  * counts commits since each non-empty file last changed and reports when even
  * the freshest one is STALE_COMMIT_THRESHOLD (shared with `doctor`) or more
  * behind: one moved file means the narrative is being kept. Returns null
- * outside git, when the files are empty or uncommitted, or when fresh.
+ * outside git, when the files are empty or uncommitted, when any has staged or
+ * unstaged edits, or when fresh.
  */
 export async function handoverFreshness(paths: HandoffPaths): Promise<HandoverFreshness | null> {
   const files = [
@@ -285,6 +286,8 @@ export async function handoverFreshness(paths: HandoffPaths): Promise<HandoverFr
     ["progress.md", paths.progress],
     ["open-loops.md", paths.openLoops],
   ] as const;
+  // A rewrite not yet committed (switch, post-compaction save) is fresh even if history is old.
+  if (await pathsHaveUncommittedChanges(paths.root, files.map(([, p]) => p)) !== false) return null;
   const counts = await Promise.all(files.map(async ([name, p]) =>
     cleanBody(await readOrEmpty(p)) ? { name, n: await commitsSincePathChange(paths.root, p) } : null));
   const tracked = counts.filter((c): c is { name: typeof files[number][0]; n: number } => c?.n != null);

@@ -667,6 +667,21 @@ test("freshness: recently edited handover or no git repo → no line", async () 
   assert.doesNotMatch(await buildPrimer(scaffoldRealisticHandoff(), "generic", Infinity), /Note \(information only\)/);
 });
 
+test("freshness: narrative rewritten but not yet committed (unstaged or staged) → no line", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const paths = await gitHandoff(12);
+  writeFileSync(paths.task, "# Task\n\nShip the new parser.\n");
+  writeFileSync(paths.progress, "# Progress\n\n## Done\n\n- rewrote the lexer\n");
+  writeFileSync(paths.openLoops, "# Open loops\n\n- wire the parser into the CLI\n");
+  const primeOut = await cli(paths.root, "prime", "--tool", "generic");
+  assert.match(primeOut, /Ship the new parser\./);
+  assert.doesNotMatch(primeOut, /Note \(information only\)/);
+  execFileSync("git", ["add", ".handoff"], { cwd: paths.root, stdio: "ignore" });
+  assert.doesNotMatch(await cli(paths.root, "prime", "--tool", "generic"), /Note \(information only\)/);
+  const context = JSON.parse(await cli(paths.root, "hook", "session-start")).hookSpecificOutput.additionalContext as string;
+  assert.doesNotMatch(context, /Note \(information only\)/);
+});
+
 test("freshness: compact and subagent primers stay within budget and phrase the line as information", async () => {
   const paths = await gitHandoff(12);
   const compact = await buildCompactPrimer(paths, "generic");
