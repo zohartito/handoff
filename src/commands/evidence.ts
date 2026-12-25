@@ -76,7 +76,7 @@ export async function staleEntryIds(root: string, raw: string): Promise<Set<stri
 /** First content line, excluding timestamp and provenance fields. */
 export function evidenceEntryFirstLine(entry: string): string {
   return entry.split("\n").find((line) => line.trim() &&
-    !/^#|^---|^\*\*(?:key|source|evidence|superseded|revoked-by|revoked-at):\*\*/i.test(line)) ?? "";
+    !/^#|^---|^\*\*(?:key|source|evidence|seen|superseded|revoked-by|revoked-at):\*\*/i.test(line)) ?? "";
 }
 
 /** Preserve the full log's formatting; only stale active entries gain a suffix. */
@@ -86,6 +86,7 @@ export async function annotateEvidence(root: string, raw: string): Promise<strin
   return raw.split(/(?=^## )/m).map((block) => {
     if (isSuperseded(block) || !stale.has(entryId(block))) return block;
     const firstLine = evidenceEntryFirstLine(block);
-    return firstLine ? block.replace(firstLine, firstLine + STALE_ANNOTATION) : block;
+    // A function, because a replacement string would expand "$'" and "$$" in a shell command.
+    return firstLine ? block.replace(firstLine, () => firstLine + STALE_ANNOTATION) : block;
   }).join("");
 }
