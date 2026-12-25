@@ -101,6 +101,19 @@ export async function ingest(opts: IngestOpts): Promise<void> {
   process.exitCode = 1;
 }
 
+/**
+ * Resolve a Claude Code session JSONL for `project`: `latest` (default) picks
+ * the newest project-scoped session, otherwise an id or id prefix.
+ */
+export async function findClaudeSessionFile(
+  project: string,
+  sessionId = "latest",
+): Promise<string | null> {
+  const projectDirs = await findClaudeProjectDirs(project);
+  if (projectDirs.length === 0) return null;
+  return resolveSessionFileAcross(projectDirs, sessionId, project);
+}
+
 async function ingestClaudeCode(opts: IngestOpts, project: string): Promise<void> {
   const projectDirs = await findClaudeProjectDirs(project);
   if (projectDirs.length === 0) {
@@ -250,12 +263,14 @@ export async function emitOutput(
 
 /**
  * Claude Code normalizes project paths into folder names under
- * ~/.claude/projects/, by replacing `:`, `\`, `/`, and `_` all with `-`.
+ * ~/.claude/projects/, by replacing every non-alphanumeric character
+ * (including `:`, `\`, `/`, `_`, `.` and spaces) with `-`.
  *
  *   C:\Users\sample_user\handoff  →  C--Users-sample-user-handoff
+ *   /Users/me/Fall 2026/302A        →  -Users-me-Fall-2026-302A
  */
 function encodeProjectPath(projectPath: string): string {
-  return projectPath.replace(/[:\\/_]/g, "-");
+  return projectPath.replace(/[^a-zA-Z0-9]/g, "-");
 }
 
 /**
@@ -470,6 +485,9 @@ export type BashCall = {
   errorText: string;
 };
 
+/** One spoken turn in transcript order, for verbatim recall. */
+export type SessionTurn = { role: "user" | "assistant"; ts: string | null; text: string };
+
 /** A user string-message plus a one-line summary of the assistant turn before it. */
 export type UserTurn = {
   ts: string;
@@ -501,6 +519,8 @@ export type ParsedSession = {
   bashCalls: BashCall[];
   /** String user messages with their preceding-assistant context. */
   userTurns: UserTurn[];
+  /** User and assistant text turns in transcript order (tool-only turns omitted). */
+  turns: SessionTurn[];
   /** Line index the parse window started at (0 = session beginning). */
   startLine: number;
   /** Line index just past the last line consumed — the next cursor. */
@@ -515,16 +535,18 @@ const MAX_LINES = 20000;
  *
  * `fromLine` skips lines before the cursor (used by auto-capture dedup). Empty
  * and malformed lines are skipped without throwing. Line indexing is stable
- * (no pre-filtering) so cursors survive across runs.
+ * (no pre-filtering) so cursors survive across runs. Recall passes `Infinity`
+ * as `maxLines`, because a request near the end of a long session counts too.
  */
 export async function parseSessionEvents(
   file: string,
   fromLine = 0,
+  maxLines = MAX_LINES,
 ): Promise<ParsedSession> {
   const raw = await readOrEmpty(file);
   const allLines = raw.split("\n");
   const start = Math.max(0, fromLine);
-  const end = Math.min(allLines.length, start + MAX_LINES);
+  const end = Math.min(allLines.length, start + maxLines);
 
   const userMsgs: UserMsg[] = [];
   const assistantTurns: AssistantTurn[] = [];
@@ -534,6 +556,7 @@ export async function parseSessionEvents(
   const bashCommands: string[] = [];
   const bashCalls: BashCall[] = [];
   const userTurns: UserTurn[] = [];
+  const turns: SessionTurn[] = [];
   let userIndex = 0;
   let lastAssistant: AssistantTurn | null = null;
   let firstTs: string | null = null;
@@ -566,6 +589,7 @@ export async function parseSessionEvents(
       const content = e.message?.content;
       if (typeof content === "string") {
         userMsgs.push({ ts: e.timestamp, text: content });
+        turns.push({ role: "user", ts: e.timestamp ?? null, text: content });
         userTurns.push({
           ts: e.timestamp,
           text: content,
@@ -586,6 +610,7 @@ export async function parseSessionEvents(
           .trim();
         if (spoken) {
           userMsgs.push({ ts: e.timestamp, text: spoken });
+          turns.push({ role: "user", ts: e.timestamp ?? null, text: spoken });
           userTurns.push({
             ts: e.timestamp,
             text: spoken,
@@ -631,6 +656,7 @@ export async function parseSessionEvents(
         // 'thinking' parts are intentionally skipped — internal only
       }
       assistantTurns.push(turn);
+      if (turn.text.trim()) turns.push({ role: "assistant", ts: e.timestamp ?? null, text: turn.text });
       lastAssistant = turn;
     }
   }
@@ -649,6 +675,7 @@ export async function parseSessionEvents(
     bashCommands,
     bashCalls,
     userTurns,
+    turns,
     startLine: start,
     linesProcessed: end,
   };

@@ -145,7 +145,7 @@ test("initialize returns protocolVersion, tools capability, and serverInfo", asy
   }
 });
 
-test("tools/list returns all six tools with valid object schemas", async () => {
+test("tools/list returns all seven tools with valid object schemas", async () => {
   const cwd = scaffold();
   const c = new Client(cwd);
   try {
@@ -160,6 +160,7 @@ test("tools/list returns all six tools with valid object schemas", async () => {
       "handoff_log_correction",
       "handoff_log_decision",
       "handoff_open_loops",
+      "handoff_recall",
       "handoff_status",
     ]);
     for (const t of tools) {

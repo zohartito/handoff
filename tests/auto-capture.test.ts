@@ -35,6 +35,7 @@ function mkSession(partial: Partial<ParsedSession>): ParsedSession {
     bashCommands: [],
     bashCalls: [],
     userTurns: [],
+    turns: [],
     startLine: 0,
     linesProcessed: 0,
     ...partial,

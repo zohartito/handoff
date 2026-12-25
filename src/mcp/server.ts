@@ -6,6 +6,7 @@ import { correct } from "../commands/correct.js";
 import { attempt } from "../commands/attempt.js";
 import { decide } from "../commands/decide.js";
 import { status } from "../commands/status.js";
+import { formatRecall, recallTurns } from "../commands/recall.js";
 
 /**
  * Hand-rolled MCP (Model Context Protocol) server over stdio.
@@ -77,7 +78,7 @@ export type McpServerOpts = {
 // ------------- tool definitions -------------
 
 /**
- * The six tools an MCP client sees. Names + descriptions are the atom the model
+ * The seven tools an MCP client sees. Names + descriptions are the atom the model
  * reasons over, so they're written to be self-explanatory without the README.
  */
 export const TOOLS: ToolDef[] = [
@@ -271,6 +272,36 @@ export const TOOLS: ToolDef[] = [
       if (guard) return guard;
       const lines = await captureConsoleLog(() => status({ cwd: ctx.projectRoot }));
       return { text: lines.join("\n") };
+    },
+  },
+  {
+    name: "handoff_recall",
+    description:
+      "Search the raw Claude Code session transcript (not the summarized primer) " +
+      "and return matching user/assistant turns verbatim with their turn index, " +
+      "or read a window of turns 'a:b'. Use it when a request made earlier in a " +
+      "long or compacted session may be missing from the handoff. Read-only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Words to search for (bm25-ranked)." },
+        session: {
+          type: "string",
+          description: "Session JSONL path or Claude Code session id. Defaults to the newest session for this project.",
+        },
+        limit: { type: "number", description: "Max turns to return (default 5, max 50)." },
+        window: { type: "string", description: "Inclusive turn range 'a:b' to read verbatim instead of searching." },
+      },
+      additionalProperties: false,
+    },
+    handler: async (args, ctx) => {
+      const result = await recallTurns(args.query === undefined ? "" : String(args.query), {
+        cwd: ctx.projectRoot,
+        session: args.session === undefined ? undefined : String(args.session),
+        limit: typeof args.limit === "number" ? args.limit : undefined,
+        window: args.window === undefined ? undefined : String(args.window),
+      });
+      return { text: formatRecall(result) };
     },
   },
 ];

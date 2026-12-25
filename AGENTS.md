@@ -44,6 +44,11 @@ and classifies each labelled-relevant entry as verbatim / standing (condensed or
 constraint line) / truncated / missing, with All-Rec and the gap to `computeHandoverRecord`'s residual.
 It also reports conservative full-entry precision/recall (complete text only) and exact constraint retention.
 
+## Transcript recall
+`handoff recall` / MCP `handoff_recall` (`src/commands/recall.ts`) searches the raw session JSONL
+(`parseSessionEvents().turns`) through an in-memory, query-only FTS5 table; it never writes `.handoff/`.
+Output passes `redactSecrets`. Coverage, including the compact-primer baseline: `tests/recall.test.ts`.
+
 ## Log lifecycle (append → compact → archive)
 The log files (`attempts.md`, `corrections.md`, `decisions.md`) are append-only, so they
 grow without bound (same failure re-logged on every recurrence). `handoff compact`
