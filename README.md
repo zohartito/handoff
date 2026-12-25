@@ -69,7 +69,7 @@ Shows which files in `.handoff/` are filled vs still template. Filled files show
 
 Refreshes the environment snapshot in `environment.md` — os, user, node version, cwd, git branch and head. Called automatically by the Claude Code Stop hook; run manually before a cross-tool switch if you skipped the hook.
 
-### `handoff attempt <what> [--error <trace>] [--fix <desc>] [--summary <text>] [--evidence <paths...>]`
+### `handoff attempt <what> [--error <trace>] [--fix <desc>] [--summary <text>] [--key <key>] [--evidence <paths...>]`
 
 Logs a failed approach to `attempts.md`. Use this the moment you know an approach didn't pan out — the next tool needs to know not to retry it.
 
@@ -79,6 +79,8 @@ handoff attempt "run migration with --force" \
   --fix "batch in groups of 100" \
   --summary "bulk write hits pg pool limit"
 ```
+
+`--key` names one approach, not a topic (e.g. `--key migrate.force-flag`). Re-logging that same approach under its key, say after its evidence changed, revokes the older entry as in `handoff decide`. Never reuse a key for a different approach: that would hide a failure that is still true.
 
 ### `handoff decide <choice> [--because <reason>] [--alt <alternatives...>] [--key <key>] [--evidence <paths...>]`
 
@@ -102,7 +104,7 @@ handoff correct "was about to add a new ORM layer" \
   --lesson "this project values minimal deps over abstraction"
 ```
 
-`handoff decide`, `handoff correct` and `handoff attempt` accept `--evidence <paths...>` (also `evidence: string[]` on their MCP tools) to record each file's repo-relative path and the first 16 hex characters of its SHA-256. Paths resolve from the directory containing `.handoff/`; files must exist and remain inside that directory, including symlink targets. `handoff stale` reports OK, CHANGED, MISSING, or UNREADABLE (the file exists but cannot be read, for example after a permissions change) for each active entry's evidence; add `--json` for structured output or `--check` to exit 1 on anything but OK. Primers mark affected entries `(evidence changed: re-check before trusting)`. After reviewing the evidence, re-log a decision or correction with the same `--key` to supersede the old entry and capture fresh hashes. Attempts have no `--key`, so a stale attempt stays flagged until you edit or remove its entry in `attempts.md`.
+`handoff decide`, `handoff correct` and `handoff attempt` accept `--evidence <paths...>` (also `evidence: string[]` on their MCP tools) to record each file's repo-relative path and the first 16 hex characters of its SHA-256. Paths resolve from the directory containing `.handoff/`; files must exist and remain inside that directory, including symlink targets. `handoff stale` reports OK, CHANGED, MISSING, or UNREADABLE (the file exists but cannot be read, for example after a permissions change) for each active entry's evidence; add `--json` for structured output or `--check` to exit 1 on anything but OK. Primers mark affected entries `(evidence changed: re-check before trusting)`. After reviewing the evidence, re-log a decision, correction or attempt with the same `--key` to supersede the old entry and capture fresh hashes. An unkeyed attempt stays flagged until you edit or remove its entry in `attempts.md`.
 
 ### `handoff prime [--tool <tool>] [--max-chars <n>]`
 

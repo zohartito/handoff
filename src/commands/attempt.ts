@@ -1,9 +1,10 @@
 import { redactSecrets } from "../util/redact.js";
 import { resolveHandoffPaths } from "../format/paths.js";
-import { appendLine, exists } from "../util/fs.js";
+import { appendLine, exists, readOrEmpty, writeFileSafe } from "../util/fs.js";
 import { withFileLock } from "../util/lock.js";
 import { hashEntry, registerSeenHash } from "../util/capture-state.js";
 import { captureEvidence } from "./evidence.js";
+import { normalizeKey, revokeActiveByKey } from "./revocation.js";
 
 type AttemptOpts = {
   what: string;
@@ -17,6 +18,8 @@ type AttemptOpts = {
   quiet?: boolean;
   /** Files the failure depends on, hashed so a later edit flags the entry stale. */
   evidence?: string[];
+  /** Attempt key: a newer attempt under the same key retires older active ones. */
+  key?: string;
 };
 
 export async function attempt(opts: AttemptOpts): Promise<void> {
@@ -39,11 +42,13 @@ export async function attempt(opts: AttemptOpts): Promise<void> {
     };
   }
   const evidence = await captureEvidence(paths.root, opts.evidence);
+  const key = opts.key?.trim() ? normalizeKey(opts.key) : undefined;
   const ts = new Date().toISOString();
   const entry = [
     `## ${ts}`,
     ``,
     isAuto ? `**source:** auto\n` : null,
+    key ? `**key:** ${key}\n` : null,
     `**tried:** ${opts.what}`,
     ...evidence,
     opts.error ? `\n**error:**\n\n\`\`\`\n${opts.error.trim()}\n\`\`\`` : null,
@@ -56,7 +61,17 @@ export async function attempt(opts: AttemptOpts): Promise<void> {
     .filter(Boolean)
     .join("\n");
 
-  await withFileLock(paths.attempts, () => appendLine(paths.attempts, "\n" + entry));
+  await withFileLock(paths.attempts, async () => {
+    // Revoke-then-append under one lock, mirroring decide/correct: a keyed
+    // attempt retires older active attempts under the same key (marked in
+    // place, kept for audit) so a superseded failure stops being primed.
+    if (key) {
+      const raw = await readOrEmpty(paths.attempts);
+      const res = revokeActiveByKey(raw, key, ts, ts);
+      if (res.revokedIds.length > 0) await writeFileSafe(paths.attempts, res.updated);
+    }
+    await appendLine(paths.attempts, "\n" + entry);
+  });
 
   // Manual entries register their hash so a later auto Stop won't re-log them.
   // Best-effort: dedup state must never break the logging command.

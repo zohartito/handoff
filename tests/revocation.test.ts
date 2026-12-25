@@ -212,3 +212,121 @@ for (const fence of ["```", "~~~~"]) {
     assert.equal(await fs.readFile(paths.corrections, "utf8"), storedCorrections, "primers never rewrite correction history");
   });
 }
+
+test("attempt --key retires the older keyed attempt in full, compact and subagent primers", async () => {
+  const { attempt } = await import("../src/commands/attempt.js");
+  const { buildPrimer, buildCompactPrimer, buildSubagentPrimer } = await import("../src/commands/prime.js");
+  const { resolveHandoffPaths } = await import("../src/format/paths.js");
+  const root = await fs.mkdtemp(join(tmpdir(), "handoff-attempt-key-"));
+  try {
+    await fs.mkdir(join(root, ".handoff"));
+    const paths = resolveHandoffPaths(root);
+    // The same approach, re-logged after its outcome changed: the key names
+    // the approach, so only the newer record of it should be primed.
+    const what = "parse PDFs with pdfminer";
+    await attempt({ cwd: root, what, error: "OLD_OUTCOME_IMPORT_ERROR", key: "PDF.Parse-With-Pdfminer", quiet: true });
+    await new Promise((r) => setTimeout(r, 5));
+    await attempt({ cwd: root, what, error: "NEW_OUTCOME_ENCRYPTED_PDF", key: "pdf.parse-with-pdfminer", quiet: true });
+
+    const stored = await fs.readFile(paths.attempts, "utf8");
+    const entries = splitEntries(stored);
+    assert.equal(entries.length, 2);
+    const old = entries.find((e) => /OLD_OUTCOME_IMPORT_ERROR/.test(e))!;
+    assert.ok(isSuperseded(old), "older record of the same approach is marked superseded");
+    assert.match(old, /\*\*revoked-by:\*\* /);
+    assert.match(entries.find((e) => /NEW_OUTCOME_ENCRYPTED_PDF/.test(e))!, /\*\*key:\*\* pdf\.parse-with-pdfminer/);
+
+    const primers = await Promise.all([
+      buildPrimer(paths, "generic", Infinity),
+      buildCompactPrimer(paths, "generic"),
+      buildSubagentPrimer(paths, "generic"),
+    ]);
+    for (const primer of primers) {
+      assert.doesNotMatch(primer, /OLD_OUTCOME_IMPORT_ERROR/);
+      assert.match(primer, /NEW_OUTCOME_ENCRYPTED_PDF/);
+    }
+    assert.equal(await fs.readFile(paths.attempts, "utf8"), stored, "primers never rewrite attempt history");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a fenced error trace quoting a heading and key line is not revoked by that key", async () => {
+  const { attempt } = await import("../src/commands/attempt.js");
+  const { buildPrimer } = await import("../src/commands/prime.js");
+  const { resolveHandoffPaths } = await import("../src/format/paths.js");
+  const root = await fs.mkdtemp(join(tmpdir(), "handoff-attempt-fenced-key-"));
+  try {
+    await fs.mkdir(join(root, ".handoff"));
+    const paths = resolveHandoffPaths(root);
+    await attempt({
+      cwd: root,
+      what: "UNKEYED_TRACE_ATTEMPT",
+      error: "renderer failed on input:\n## Section\n**key:** foo\nTRACE_TAIL",
+      quiet: true,
+    });
+    const before = await fs.readFile(paths.attempts, "utf8");
+    await new Promise((r) => setTimeout(r, 5));
+    await attempt({ cwd: root, what: "KEYED_FOO_ATTEMPT", key: "foo", quiet: true });
+
+    const stored = await fs.readFile(paths.attempts, "utf8");
+    assert.ok(stored.startsWith(before), "the unkeyed attempt's trace is left untouched");
+    assert.doesNotMatch(stored, /\*\*superseded:\*\*/);
+    const primer = await buildPrimer(paths, "generic", Infinity);
+    assert.match(primer, /UNKEYED_TRACE_ATTEMPT/);
+    assert.match(primer, /TRACE_TAIL/);
+    assert.match(primer, /KEYED_FOO_ATTEMPT/);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("unkeyed attempts are never revoked and render verbatim in the full primer", async () => {
+  const { attempt } = await import("../src/commands/attempt.js");
+  const { buildPrimer } = await import("../src/commands/prime.js");
+  const { resolveHandoffPaths } = await import("../src/format/paths.js");
+  const root = await fs.mkdtemp(join(tmpdir(), "handoff-attempt-unkeyed-"));
+  try {
+    await fs.mkdir(join(root, ".handoff"));
+    const paths = resolveHandoffPaths(root);
+    await attempt({ cwd: root, what: "same approach", quiet: true });
+    await new Promise((r) => setTimeout(r, 5));
+    await attempt({ cwd: root, what: "same approach", quiet: true });
+    const stored = await fs.readFile(paths.attempts, "utf8");
+    assert.doesNotMatch(stored, /\*\*key:\*\*|\*\*superseded:\*\*/);
+    assert.equal(splitEntries(stored).length, 2);
+    const primer = await buildPrimer(paths, "generic", Infinity);
+    // cleanBody only trims the trailing divider; everything else is verbatim.
+    const body = stored.replace(/\n*---\s*$/, "").trim();
+    assert.ok(primer.includes(`## Failed attempts (do not repeat)\n\n${body}\n`), "full primer embeds attempts.md unchanged");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("CLI attempt --key and MCP handoff_log_attempt key both revoke", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { TOOLS } = await import("../src/mcp/server.js");
+  const { resolveHandoffPaths } = await import("../src/format/paths.js");
+  const tool = TOOLS.find((t) => t.name === "handoff_log_attempt")!;
+  const props = tool.inputSchema.properties as Record<string, { type: string }>;
+  assert.equal(props.key?.type, "string");
+  assert.ok(!(tool.inputSchema.required as string[]).includes("key"));
+
+  const root = await fs.mkdtemp(join(tmpdir(), "handoff-attempt-cli-key-"));
+  try {
+    await fs.mkdir(join(root, ".handoff"));
+    const paths = resolveHandoffPaths(root);
+    const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
+    const r = spawnSync(process.execPath, [cli, "attempt", "CLI_OLD", "--key", "build.cache"], { cwd: root, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    await new Promise((res) => setTimeout(res, 5));
+    await tool.handler({ what: "MCP_NEW", key: "Build.Cache" }, { projectRoot: root, paths });
+    const entries = splitEntries(await fs.readFile(paths.attempts, "utf8"));
+    assert.equal(entries.length, 2);
+    assert.ok(isSuperseded(entries.find((e) => /CLI_OLD/.test(e))!));
+    assert.ok(!isSuperseded(entries.find((e) => /MCP_NEW/.test(e))!));
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

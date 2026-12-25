@@ -86,6 +86,7 @@ entries whose source correction is superseded or gone (`annotateWikiSources`, `t
 ## Keyed revocation (HOF-06)
 `splitEntries` keeps fenced Markdown headings and dividers inside their owning entry,
 so filtering a revoked fact removes its entire body. Preserve this boundary in primers;
+`attempt --key` (MCP `key`) retires older same-key attempts the same way;
 parser and CLI/hook/switch regressions live in `tests/ranking.test.ts` and `tests/revocation.test.ts`.
 
 ## Lessons

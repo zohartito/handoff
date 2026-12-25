@@ -197,6 +197,15 @@ export const TOOLS: ToolDef[] = [
           items: { type: "string" },
           description: "Optional: evidence files relative to the repository root, hashed when logged. Must exist and stay inside the repository.",
         },
+        key: {
+          type: "string",
+          description:
+            "Optional: key naming this one approach, not a topic (e.g. " +
+            "'pdf.parse-with-pdfminer'). Re-logging the same approach under its " +
+            "key (e.g. after its evidence changed) retires the older entry from " +
+            "primers; retired entries stay in the file for audit. Never reuse a " +
+            "key for a different approach: that hides a failure that is still true.",
+        },
       },
       required: ["what"],
       additionalProperties: false,
@@ -209,6 +218,7 @@ export const TOOLS: ToolDef[] = [
         error: args.error === undefined ? undefined : String(args.error),
         fix: args.fix === undefined ? undefined : String(args.fix),
         evidence: evidencePaths(args.evidence),
+        key: args.key === undefined ? undefined : String(args.key),
         cwd: ctx.projectRoot,
         quiet: true,
       });

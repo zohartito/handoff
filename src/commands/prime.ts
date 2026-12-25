@@ -248,8 +248,11 @@ export async function buildPrimer(
     const annotated = s.path === paths.decisions || s.path === paths.corrections
       ? await annotateEvidence(paths.root, splitEntries(raw).filter((e) => !isSuperseded(e)).join("\n\n---\n\n"))
       // Attempts render raw; annotateEvidence returns it untouched unless evidence is stale.
+      // Attempts retired by `attempt --key` are dropped; logs with none stay byte-identical.
       : s.path === paths.attempts
-        ? await annotateEvidence(paths.root, raw)
+        ? await annotateEvidence(paths.root, splitEntries(raw).some(isSuperseded)
+          ? splitEntries(raw).filter((e) => !isSuperseded(e)).join("\n\n---\n\n")
+          : raw)
       : s.path === paths.wiki
         ? annotateWikiSources(raw, await readOrEmpty(paths.corrections))
         : raw;
