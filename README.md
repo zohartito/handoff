@@ -167,10 +167,12 @@ Supported switch targets: `claude-code`, `claude-desktop`, `cursor`, `codex`, `g
 Writes the current project's `.handoff/` content into an Obsidian vault so your session state survives as permanent cross-project memory. Produces:
 
 - `Daily/YYYY-MM-DD.md` — appends one `## handoff: <project> — HH:MM` block per run (idempotent within the same minute).
-- `Decisions/YYYY-MM-DD_<project>_<project-id>_<entry-id>.md` — one note per decision entry; updates in place if the entry body changes.
-- `Rules/<project>__<project-id>_<entry-id>.md` — one note per correction (append-only rulebook).
+- `Decisions/YYYY-MM-DD_<project>_<project-id>_<entry-id>.md` — one note per decision, updated in place while the last export is unchanged.
+- `Rules/<project>__<project-id>_<entry-id>.md` — one note per correction with the same protection.
 
-Project and entry identities are persisted in `.handoff/obsidian-ids.json`; keep it with the logs. Decision dates come from entry timestamps, not the sync date. Legacy slug-named exports are left untouched.
+Keep `.handoff/obsidian-ids.json` with the logs. It stores project and entry IDs and a fingerprint of each exported note. The decision date comes from its entry timestamp. Earlier files named only by slug stay untouched.
+
+A damaged index stops sync. Edited notes stay in place and the command reports conflicts after processing other notes. After upgrading, a legacy note with no recorded fingerprint must match the current export once. A differing legacy note will need the same reconciliation. For a conflict, move the edited note to a separate name, reconcile the edits in the source log, then sync again. For a damaged index, restore it from a known good copy. Multiple projects on the same machine can append to a shared daily file. The lock coordinates local Handoff processes only. Avoid editing notes or syncing from another computer during a run. An outside write can still race the final replacement.
 
 Vault resolution: `--vault` wins over `HANDOFF_OBSIDIAN_VAULT`. No vault configured → error.
 

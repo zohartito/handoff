@@ -269,3 +269,60 @@ test("HOF-04 HOF-N1: notes retain independent stable identities", async () => {
   await obsidian({ vault: fx.vault, project: other });
   assert.equal(readdirSync(join(fx.vault, "Rules")).length, 10, "same-basename projects remain distinct");
 });
+
+
+test("obsidian sync preserves a hand-edited vault note and a damaged identity index", async (t) => {
+  const fx = scaffoldFixture("human-notes", { decisions: SAMPLE_DECISIONS });
+  t.after(fx.cleanup);
+  const sync = () => obsidian({ vault: fx.vault, project: fx.project });
+  await sync();
+  const dir = join(fx.vault, "Decisions");
+  const note = join(dir, readdirSync(dir)[0]);
+  const human = readFileSync(note, "utf8") + "\nMy hand-written note.\n";
+  writeFileSync(note, human);
+  await assert.rejects(sync(), /changed outside Handoff/);
+  assert.equal(readFileSync(note, "utf8"), human);
+  const index = join(fx.project, ".handoff", "obsidian-ids.json");
+  for (const broken of ["", "{", "{}", '{"project":"x","notes":{}}']) {
+    writeFileSync(index, broken);
+    await assert.rejects(sync(), /invalid Obsidian note index/);
+    assert.equal(readFileSync(index, "utf8"), broken);
+  }
+  assert.equal(readdirSync(dir).length, 2);
+});
+
+test("obsidian sync appends concurrent same-name projects once without replacing the daily note", async (t) => {
+  const fx = scaffoldFixture("shared", { task: "first marker" });
+  t.after(fx.cleanup);
+  const other = join(fx.project, "..", "another", "shared");
+  mkdirSync(join(other, ".handoff"), { recursive: true });
+  writeFileSync(join(other, ".handoff", "task.md"), "second marker");
+  const sync = (project: string) => obsidian({ vault: fx.vault, project });
+  await Promise.all([sync(fx.project), sync(other)]);
+  const dir = join(fx.vault, "Daily");
+  const text = readdirSync(dir).map(f => readFileSync(join(dir, f), "utf8")).join("");
+  for (const marker of ["first marker", "second marker"]) assert.equal(text.split(marker).length, 2);
+});
+
+
+test("a conflict does not strand a different export or block daily append", async (t) => {
+  const fx = scaffoldFixture("partial", { decisions: SAMPLE_DECISIONS });
+  t.after(fx.cleanup);
+  const sync = () => obsidian({ vault: fx.vault, project: fx.project });
+  await sync();
+  const dir = join(fx.vault, "Decisions");
+  const files = readdirSync(dir).map(f => join(dir, f));
+  const first = files.find(f => readFileSync(f, "utf8").includes("NodeNext"))!;
+  const second = files.find(f => f !== first)!;
+  const dailyDir = join(fx.vault, "Daily");
+  const daily = join(dailyDir, readdirSync(dailyDir)[0]);
+  writeFileSync(daily, "My daily note\n");
+  writeFileSync(second, "my changes");
+  for (const text of ["revised once", "revised twice"]) {
+    writeFileSync(join(fx.project, ".handoff", "decisions.md"), SAMPLE_DECISIONS.replace("NodeNext", text));
+    await assert.rejects(sync(), /changed outside Handoff/);
+    assert.ok(readFileSync(first, "utf8").includes(text));
+    assert.equal(readFileSync(second, "utf8"), "my changes");
+  }
+  assert.ok(readFileSync(daily, "utf8").startsWith("My daily note\n\n## handoff:"));
+});
