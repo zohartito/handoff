@@ -1,6 +1,6 @@
 import { redactSecrets } from "../util/redact.js";
 import { resolveHandoffPaths } from "../format/paths.js";
-import { appendLine, exists, readOrEmpty, writeFileSafe } from "../util/fs.js";
+import { appendLine, exists, readForUpdate, writeFileSafe } from "../util/fs.js";
 import { withFileLock } from "../util/lock.js";
 import { hashEntry, registerSeenHash } from "../util/capture-state.js";
 import { normalizeKey, revokeActiveByKey } from "./revocation.js";
@@ -62,7 +62,7 @@ export async function correct(opts: CorrectOpts): Promise<void> {
     // Revoke-then-append under one lock: a keyed entry supersedes older active
     // entries asserting the same key (marked in place, kept for audit).
     if (key) {
-      const raw = await readOrEmpty(paths.corrections);
+      const raw = await readForUpdate(paths.corrections);
       const res = revokeActiveByKey(raw, key, ts, ts);
       if (res.revokedIds.length > 0) await writeFileSafe(paths.corrections, res.updated);
       revokedIds = res.revokedIds;

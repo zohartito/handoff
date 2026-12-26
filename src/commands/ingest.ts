@@ -262,7 +262,7 @@ export async function emitOutput(
 
   if (target) {
     await checkSummaryPath(target, project ?? process.cwd());
-    await writeFileSafe(target, payload, true);
+    await writeFileSafe(target, payload);
     console.error(
       `${outFile ? "wrote ingest summary" : "stored ingest summary"} → ${target}`,
     );

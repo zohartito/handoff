@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { withFileLock } from "../util/lock.js";
 import { basename, resolve } from "node:path";
 import { resolveHandoffPaths } from "../format/paths.js";
-import { exists, readOrEmpty, writeFileSafe, ensureDir, readJson, writeJson } from "../util/fs.js";
+import { exists, readForUpdate, readOrEmpty, writeFileSafe, ensureDir, readJson, writeJson } from "../util/fs.js";
 import { splitEntries } from "./prime.js";
 
 export interface ObsidianOpts {
@@ -73,7 +73,7 @@ export async function obsidian(opts: ObsidianOpts = {}): Promise<ObsidianCounts>
   });
   const blockHeader = `## handoff: ${slug} — ${time}`;
   let dailyWritten = 0;
-  const existingDaily = await readOrEmpty(dailyPath);
+  const existingDaily = await readForUpdate(dailyPath);
   if (existingDaily.includes(blockHeader)) {
     skipped += 1;
   } else {
@@ -254,7 +254,7 @@ function renderRuleNote(args: {
  */
 async function writeIfChanged(path: string, body: string): Promise<boolean> {
   if (await exists(path)) {
-    const current = await readOrEmpty(path);
+    const current = await readForUpdate(path);
     if (stripSyncedFooter(current).trim() === body.trim()) {
       return false;
     }

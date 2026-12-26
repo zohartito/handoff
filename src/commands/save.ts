@@ -1,7 +1,7 @@
 import { platform, release, arch, userInfo } from "node:os";
 import { resolveHandoffPaths } from "../format/paths.js";
 import { collectGitState } from "../util/git.js";
-import { exists, writeJson, writeFileSafe, readOrEmpty } from "../util/fs.js";
+import { exists, writeJson, writeFileSafe, readForUpdate } from "../util/fs.js";
 import { withFileLock } from "../util/lock.js";
 import { loadMeta } from "../format/migrate.js";
 import { computeHandoverRecord, renderHandoverRecord } from "../format/handover.js";
@@ -46,7 +46,7 @@ export async function save(opts: { cwd?: string } = {}): Promise<void> {
     .join("\n");
 
   await withFileLock(paths.environment, async () => {
-    const existing = await readOrEmpty(paths.environment);
+    const existing = await readForUpdate(paths.environment);
     const rebuilt = replaceAutoSection(existing, envAuto);
     await writeFileSafe(paths.environment, rebuilt);
   });

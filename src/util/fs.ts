@@ -55,10 +55,10 @@ export async function ensureDir(path: string): Promise<void> {
   await assertSafeStatePath(path);
 }
 
-export async function writeFileSafe(path: string, contents: string, atomic = false): Promise<void> {
+export async function writeFileSafe(path: string, contents: string): Promise<void> {
   const state = await assertSafeStatePath(path);
   await ensureDir(dirname(path));
-  if (!state && !atomic) {
+  if (!state) {
     await fs.writeFile(path, contents, "utf8");
     return;
   }
@@ -80,19 +80,33 @@ export async function writeFileSafe(path: string, contents: string, atomic = fal
 }
 
 export async function readOrEmpty(path: string): Promise<string> {
+  return readText(path, false);
+}
+
+/** Never decode damaged history with replacement characters before writing it back. */
+export async function readForUpdate(path: string): Promise<string> {
+  return readText(path, true);
+}
+
+async function readText(path: string, strict: boolean): Promise<string> {
   const state = await assertSafeStatePath(path);
   try {
-    if (!state) return await fs.readFile(path, "utf8");
+    if (!state && !strict) return await fs.readFile(path, "utf8");
     const handle = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
       await assertSafeStatePath(path);
-      // Refuse lossy replacement of malformed bytes when appending a session.
+      if (!strict) return await handle.readFile("utf8");
       const bytes = await handle.readFile();
-      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      try {
+        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      } catch {
+        throw new Error(`Cannot update ${path}: existing file is not valid UTF-8.`);
+      }
     } finally { await handle.close(); }
   } catch (err) {
-    // A read failure must never become an empty history in a read-modify-write.
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    const code = (err as NodeJS.ErrnoException).code;
+    // Views can omit unavailable sections. Rewriters can only start from an absent file.
+    if (err instanceof UnsafeStatePathError || code === "ELOOP" || (strict && code !== "ENOENT")) throw err;
     return "";
   }
 }

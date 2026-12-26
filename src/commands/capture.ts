@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { resolveHandoffPaths } from "../format/paths.js";
-import { appendLine, exists, readOrEmpty, writeFileSafe } from "../util/fs.js";
+import { appendLine, exists, readForUpdate, writeFileSafe } from "../util/fs.js";
 import { withFileLock } from "../util/lock.js";
 
 export type CaptureMode = "full" | "summary";
@@ -142,7 +142,7 @@ async function appendTranscript(
   transcript: string,
   ts: string,
 ): Promise<void> {
-  const existing = await readOrEmpty(path);
+  const existing = await readForUpdate(path);
   const body = transcript.endsWith("\n") ? transcript : transcript + "\n";
   if (existing.length === 0) {
     const header = `# Session transcript\n\n---\n## Session ${ts}\n\n`;

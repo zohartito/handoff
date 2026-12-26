@@ -437,3 +437,54 @@ test("unreadable UTF-8 in an existing transcript never gets replaced", async (t)
   await assert.rejects(ingestPaste({ project: proj.dir, file: FIXTURE }), /utf-?8/i);
   assert.deepEqual(readFileSync(transcript), before);
 });
+
+
+test("read-only views can still display surviving text in damaged history", async (t) => {
+  const proj = makeProject("view-invalid");
+  t.after(() => proj.cleanup());
+  const transcript = join(proj.handoffDir, "transcript.md");
+  const before = Buffer.concat([Buffer.from("User: KEEP_MARKER"), Buffer.from([255])]);
+  writeFileSync(transcript, before);
+  const { readOrEmpty } = await import("../src/util/fs.js");
+  assert.match(await readOrEmpty(transcript), /KEEP_MARKER/);
+  assert.deepEqual(readFileSync(transcript), before);
+});
+
+test("an explicit linked summary remains linked to its own file", {
+  skip: process.platform === "win32",
+}, async (t) => {
+  const proj = makeProject("summary-link");
+  t.after(() => proj.cleanup());
+  const { symlink, lstat, chmod, stat } = await import("node:fs/promises");
+  const { emitOutput } = await import("../src/commands/ingest.js");
+  const target = join(proj.dir, "existing.md");
+  const link = join(proj.dir, "linked.md");
+  writeFileSync(target, "old");
+  await chmod(target, 0o640);
+  await symlink(target, link);
+  await emitOutput("new", link, proj.dir);
+  assert.ok((await lstat(link)).isSymbolicLink());
+  assert.equal(readFileSync(target, "utf8"), "new\n");
+  assert.equal((await stat(target)).mode & 0o777, 0o640);
+});
+
+test("saving cannot rewrite undecodable human notes", async (t) => {
+  const proj = makeProject("human-notes");
+  t.after(() => proj.cleanup());
+  const path = join(proj.handoffDir, "environment.md");
+  const before = Buffer.concat([Buffer.from("## Human notes\nKeep these bytes: "), Buffer.from([255])]);
+  writeFileSync(path, before);
+  const { save } = await import("../src/commands/save.js");
+  await assert.rejects(save({ cwd: proj.dir }), /environment.md.*UTF-8/);
+  assert.deepEqual(readFileSync(path), before);
+});
+
+test("unavailable sections do not break a view or become an empty rewrite", async (t) => {
+  const proj = makeProject("unavailable");
+  t.after(() => proj.cleanup());
+  const path = join(proj.handoffDir, "transcript.md");
+  mkdirSync(path);
+  const { readOrEmpty, readForUpdate } = await import("../src/util/fs.js");
+  assert.equal(await readOrEmpty(path), "");
+  await assert.rejects(readForUpdate(path), /EISDIR|EPERM|EACCES/);
+});
