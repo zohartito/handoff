@@ -37,6 +37,7 @@ type AnyEvent = Record<string, any>;
 export async function ingest(opts: IngestOpts): Promise<void> {
   const cwd = opts.cwd ?? process.cwd();
   const project = opts.project ? resolve(opts.project) : cwd;
+  if (opts.out) await checkSummaryPath(opts.out, project);
 
   if (opts.all && opts.from) {
     console.error(
@@ -237,6 +238,19 @@ async function implicitIngestOutFile(project: string | undefined): Promise<strin
   return paths.ingestedContext;
 }
 
+/** Refuse aliases before ingest mutates the source and again before emitting. */
+async function checkSummaryPath(out: string, project: string): Promise<void> {
+  const transcript = join(resolveHandoffPaths(project).dir, "transcript.md");
+  const collision = new Error("Summary output must differ from the handoff transcript.");
+  if (resolve(out) === resolve(transcript)) throw collision;
+  try {
+    const [a, b] = await Promise.all([fs.stat(out), fs.stat(transcript)]);
+    if (a.dev === b.dev && a.ino === b.ino) throw collision;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+}
+
 export async function emitOutput(
   output: string,
   outFile: string | undefined,
@@ -247,7 +261,8 @@ export async function emitOutput(
   const payload = output.endsWith("\n") ? output : output + "\n";
 
   if (target) {
-    await writeFileSafe(target, payload);
+    await checkSummaryPath(target, project ?? process.cwd());
+    await writeFileSafe(target, payload, true);
     console.error(
       `${outFile ? "wrote ingest summary" : "stored ingest summary"} → ${target}`,
     );

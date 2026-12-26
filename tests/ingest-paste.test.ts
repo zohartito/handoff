@@ -395,8 +395,9 @@ test("buildPasteSummary returns a rendered summary when transcript.md has conten
   }
 });
 
-test("HOF-05: paste appends without losing captured sessions", async () => {
+test("HOF-05: paste appends without losing captured sessions", async (t) => {
   const proj = makeProject("append");
+  t.after(() => proj.cleanup());
   const { capture } = await import("../src/commands/capture.js");
   const { Readable } = await import("node:stream");
   await capture({ cwd: proj.dir, source: { kind: "stdin" }, mode: "summary",
@@ -409,4 +410,30 @@ test("HOF-05: paste appends without losing captured sessions", async () => {
   const after = readFileSync(transcript, "utf8");
   assert.ok(after.startsWith(before), "captured bytes must survive paste ingestion");
   assert.equal(after.split(readFileSync(FIXTURE, "utf8").trim()).length - 1, 2);
+});
+
+test("ingest refuses to write a summary over the original transcript", async (t) => {
+  const proj = makeProject("alias");
+  t.after(() => proj.cleanup());
+  const { ingest } = await import("../src/commands/ingest.js");
+  const { link } = await import("node:fs/promises");
+  const transcript = join(proj.handoffDir, "transcript.md");
+  const alias = join(proj.dir, "history.md");
+  writeFileSync(transcript, "keep every byte");
+  await link(transcript, alias);
+  for (const out of [transcript, alias]) {
+    await assert.rejects(ingest({ from: "paste", project: proj.dir, file: FIXTURE, out }),
+      /must differ from the handoff transcript/);
+    assert.equal(readFileSync(transcript, "utf8"), "keep every byte");
+  }
+});
+
+test("unreadable UTF-8 in an existing transcript never gets replaced", async (t) => {
+  const proj = makeProject("invalid-history");
+  t.after(() => proj.cleanup());
+  const transcript = join(proj.handoffDir, "transcript.md");
+  const before = Buffer.from([255, 65, 66, 67]);
+  writeFileSync(transcript, before);
+  await assert.rejects(ingestPaste({ project: proj.dir, file: FIXTURE }), /utf-?8/i);
+  assert.deepEqual(readFileSync(transcript), before);
 });

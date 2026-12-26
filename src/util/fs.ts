@@ -55,10 +55,10 @@ export async function ensureDir(path: string): Promise<void> {
   await assertSafeStatePath(path);
 }
 
-export async function writeFileSafe(path: string, contents: string): Promise<void> {
+export async function writeFileSafe(path: string, contents: string, atomic = false): Promise<void> {
   const state = await assertSafeStatePath(path);
   await ensureDir(dirname(path));
-  if (!state) {
+  if (!state && !atomic) {
     await fs.writeFile(path, contents, "utf8");
     return;
   }
@@ -86,10 +86,13 @@ export async function readOrEmpty(path: string): Promise<string> {
     const handle = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
       await assertSafeStatePath(path);
-      return await handle.readFile("utf8");
+      // Refuse lossy replacement of malformed bytes when appending a session.
+      const bytes = await handle.readFile();
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     } finally { await handle.close(); }
   } catch (err) {
-    if (err instanceof UnsafeStatePathError || (err as NodeJS.ErrnoException).code === "ELOOP") throw err;
+    // A read failure must never become an empty history in a read-modify-write.
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     return "";
   }
 }
