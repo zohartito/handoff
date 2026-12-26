@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { platform } from "node:os";
 import { join } from "node:path";
 import { resolveHandoffPaths } from "../format/paths.js";
-import { readOrEmpty, writeFileSafe } from "../util/fs.js";
+import { readForUpdate, readOrEmpty, writeFileSafe } from "../util/fs.js";
 import { withFileLock } from "../util/lock.js";
 import {
   renderMarkdown,
@@ -84,7 +84,7 @@ export async function ingestPaste(opts: PasteIngestOpts): Promise<void> {
   const transcriptMd = join(paths.dir, "transcript.md");
   const payload = text.endsWith("\n") ? text : text + "\n";
   await withFileLock(transcriptMd, async () => {
-    const existing = await readOrEmpty(transcriptMd);
+    const existing = await readForUpdate(transcriptMd);
     const separator = existing ? `\n\n---\n## Session ${new Date().toISOString()}\n\n` : "";
     await writeFileSafe(transcriptMd, existing + separator + payload);
   });

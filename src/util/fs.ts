@@ -80,16 +80,33 @@ export async function writeFileSafe(path: string, contents: string): Promise<voi
 }
 
 export async function readOrEmpty(path: string): Promise<string> {
+  return readText(path, false);
+}
+
+/** Never decode damaged history with replacement characters before writing it back. */
+export async function readForUpdate(path: string): Promise<string> {
+  return readText(path, true);
+}
+
+async function readText(path: string, strict: boolean): Promise<string> {
   const state = await assertSafeStatePath(path);
   try {
-    if (!state) return await fs.readFile(path, "utf8");
+    if (!state && !strict) return await fs.readFile(path, "utf8");
     const handle = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
       await assertSafeStatePath(path);
-      return await handle.readFile("utf8");
+      if (!strict) return await handle.readFile("utf8");
+      const bytes = await handle.readFile();
+      try {
+        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      } catch {
+        throw new Error(`Cannot update ${path}: existing file is not valid UTF-8.`);
+      }
     } finally { await handle.close(); }
   } catch (err) {
-    if (err instanceof UnsafeStatePathError || (err as NodeJS.ErrnoException).code === "ELOOP") throw err;
+    const code = (err as NodeJS.ErrnoException).code;
+    // Views can omit unavailable sections. Rewriters can only start from an absent file.
+    if (err instanceof UnsafeStatePathError || code === "ELOOP" || (strict && code !== "ENOENT")) throw err;
     return "";
   }
 }

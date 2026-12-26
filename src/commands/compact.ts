@@ -1,5 +1,5 @@
 import { resolveHandoffPaths } from "../format/paths.js";
-import { exists, readOrEmpty, writeFileSafe } from "../util/fs.js";
+import { exists, readForUpdate, writeFileSafe } from "../util/fs.js";
 import { withFileLock } from "../util/lock.js";
 import { createHash } from "node:crypto";
 
@@ -295,7 +295,7 @@ export async function compact(opts: CompactOpts = {}): Promise<CompactFileResult
   for (const target of targets) {
     const path = paths[target];
     await withFileLock(path, async () => {
-      const before = await readOrEmpty(path);
+      const before = await readForUpdate(path);
       const parsed = parseLog(before);
 
       if (parsed.entries.length === 0) {
